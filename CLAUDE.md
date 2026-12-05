@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+First-party .NET backend for the Budget Tracker app. The frontend lives in the sibling repo `../Budget-tracker` (TanStack Start / React). It used Supabase, which is being dropped completely; the old data was a demo and is not migrated.
+
+## Source of truth (read before changing anything)
+
+1. `../Budget-tracker/docs/backend-handoff.md` is **the contract**. Link to it, never copy it. If it disagrees with the ports, the ports win.
+2. Ports: `../Budget-tracker/src/data/**/I*Repository.ts` plus the domain types they import.
+3. ADRs `../Budget-tracker/docs/adr/0010` (recurring), `0011` (error contract), `0012` (households), and `../Budget-tracker/CONTEXT.md` (vocabulary: Household, Period, Due, Admin, Contributor...).
+4. `../Budget-tracker/supabase/` is **reference only**. Reproduce its rules (constraints, permissions, error semantics); do not keep it.
+5. This repo: `docs/endpoints.md` (port to endpoint map), `docs/architecture.md`, `docs/open-questions.md`.
+
+**Contract changes happen in the frontend repo** (ports, handoff, ADRs) in the same change as the API. Do not quietly diverge here; update `docs/endpoints.md` when an endpoint changes.
+
+## Decisions already made (do not re-litigate)
+
+- ASP.NET Core Identity + EF Core + Npgsql. Access JWT (~15 min) plus rotating refresh token with reuse detection (revoke the whole family). Google sign-in through the external login flow, finished by a one-time code exchange.
+- **No auth cookies anywhere.** Tokens travel in JSON bodies and the `Authorization` header. CORS is a plain origin allow-list **without credentials**. Never put a token in a URL or a log.
+- Recurring auto-posting is **server-owned**: a `BackgroundService` sweeping hourly, per Household time zone, idempotent through unique constraints and `ON CONFLICT DO NOTHING`. The client never triggers it.
+- Email confirmation and password reset are **in v1**, behind `IEmailSender` (log sender in dev, in-memory in tests; production provider still open, Q13). Forgot/resend always return 204 (no account enumeration); a reset revokes all refresh tokens.
+- Google sign-in may use only transient correlation cookies scoped to `/v1/auth/google`; no session or auth cookie is ever set (a test enforces it).
+- Profile id equals user id (same GUID). Profile currency / Period day are stored on the Personal household and projected through `/v1/profile`.
+- Permissions: auto-posted entries have no author (only Admin or the toggles can edit/delete/undo them); template changes follow creator / Admin / toggle; any member may call the reconcile repair endpoint.
+- Fresh Postgres database, no data migration. Local Docker Postgres for now; hosting and managed DB are decided later (host must keep one instance always running).
+- Money is integer cents. Dates are `DateOnly` / `YYYY-MM-DD`. Moments are UTC. "Today" comes from the Household's IANA zone via an injected `TimeProvider`, never the server clock or `DateTime.Now`.
+- **The actor always comes from the token** (`sub`). Ignore any user id in a request body; never define request types with a user id.
+- Errors are `application/problem+json` with a stable dotted `code`, mapped to the frontend's `DataError` codes (registry in `docs/endpoints.md` section 11).
+- Versioned under `/v1`, camelCase JSON, GUID ids, opaque cursor pagination, `Idempotency-Key` on create endpoints.
+- **Architecture: DDD + CQRS, .NET 10, four projects** (`Domain` <- `Application` <- `Infrastructure`, `Api` composes). Domain has no packages or references. Commands and queries go through the source-generated `Mediator`; every one returns `Result` / `Result<T>` (expected failures are returned, never thrown). Details in `docs/architecture.md`.
+
+## Working rules
+
+- **Authorization lives in one place** (`HouseholdAccess` and its endpoint filter). Handlers do not check membership themselves. Every query is explicitly scoped by `householdId`.
+- **Every household-scoped endpoint gets a cross-household isolation test** ("a member of A can never read or write B"). `MatrixCoverageTests` fails the build if one is missing.
+- **Every endpoint's error codes are tested** and match the registry; the `DataError` status mapping is part of "done".
+- Invariants are enforced by database constraints, not only code: one active Admin, one active membership, `(recurring_transaction_id, transaction_date)` and `(recurring_transaction_id, occurrence_date)` unique, `periodStartDay` 1..28.
+- Removing a member never deletes their entries: membership is soft-ended (`left_at`), `created_by` is never cascade-deleted.
+- `createdBy`, `updatedBy`, `updatedAt`, `version` are server-stamped. A row never moves between households.
+- A recurring-linked transaction saved without a note takes the template's name (domain code, for every writer).
+- Domain logic is unit-tested without a database; test first for the recurrence/Due math (port `../Budget-tracker/tests/features/recurring/due.test.ts` case for case) and the report math (same fixtures as the frontend). Integration tests use a real Postgres, never the in-memory provider.
+- Use raw SQL only for the two idempotent recurring writes (`ON CONFLICT`); everything else is EF.
+- No MediatR (commercial) and no AutoMapper. Repositories exist only for aggregates (commands); queries project straight from `IReadDb` with no tracking and never load aggregates. Handlers do not call `SaveChanges`; the unit-of-work behavior commits commands.
+- Authorization rules (role x toggles x authorship) live in the domain (`HouseholdPolicy`); handlers call it explicitly. No user id on any command or query; the actor comes from `ICurrentUser`.
+- Layout per use case: `Application/<Feature>/<UseCase>/{Command|Query, Handler, Validator, Response}`; controllers in `Api/Controllers/<Feature>Controller.cs`: `[Route(ApiRoutes.V1 + "/<feature>")]`, derive `ApiControllerBase`, inject `ISender`, one command/query per action, return `FromResult(...)`. API controllers only, no views. Validation lives in FluentValidation, not DataAnnotations.
+- Build order: skeleton, then auth + profile + households, categories, transactions, recurring (+ worker), reports, realtime. Do not start a phase before the previous one's tests are green.
+- Secrets: never commit them. User-secrets locally, environment variables in deployment.
+- Do not commit, push, create databases, or touch the frontend repo unless asked. Before dropping or resetting a database or rewriting a migration that has been applied anywhere, ask.
+- Keep this file and `docs/endpoints.md` current. If a decision changes, change it here in the same commit.
+
+## Commands
+
+- `docker compose up -d db`: local Postgres for development.
+- `dotnet build` / `dotnet test` (the .NET 10 SDK runs xUnit v3 on Microsoft.Testing.Platform, set in `global.json`). Integration tests start their own Postgres through Testcontainers; Docker must be running.
+- `dotnet test --project tests/BudgetTracker.UnitTests`: fast loop for the pure logic (no Docker).
+- `dotnet ef migrations add <Name> -p src/BudgetTracker.Api` / `dotnet ef database update`.
+- OpenAPI document: `/openapi/v1.json`; the frontend generates its TypeScript types from it.
+
+## Status
+
+Phase 0 (skeleton) is done and green (37 unit, 22 integration tests): solution and four projects, controller base class, Result/Error/Entity kernel, mediator + validation behavior, problem+json, CORS, health, OpenAPI, Testcontainers fixture, CI. Phase 1 in progress: the `Household` aggregate, `HouseholdPolicy`, and the create / settings / remove / transfer / leave handlers are built and unit-tested (117 unit tests, no database). Not yet: EF persistence and migration, `UnitOfWorkBehavior`, queries, auth, profile, controllers (these need Docker; local DB is on port 5433). Q13 (email provider) does not block it.
