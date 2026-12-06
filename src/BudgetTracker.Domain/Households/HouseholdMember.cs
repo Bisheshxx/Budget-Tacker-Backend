@@ -12,13 +12,16 @@ public sealed class HouseholdMember : Entity<Guid>
     {
     }
 
-    internal HouseholdMember(Guid profileId, HouseholdRole role, DateTimeOffset joinedAt)
+    internal HouseholdMember(Guid householdId, Guid profileId, HouseholdRole role, DateTimeOffset joinedAt)
         : base(Guid.CreateVersion7())
     {
+        HouseholdId = householdId;
         ProfileId = profileId;
         Role = role;
         JoinedAt = joinedAt;
     }
+
+    public Guid HouseholdId { get; private set; }
 
     public Guid ProfileId { get; private set; }
 
