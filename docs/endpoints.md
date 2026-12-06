@@ -1,6 +1,6 @@
 # Endpoints: port methods to HTTP
 
-Status: **approved 2026-12-06** (including the 60-day refresh cap and the 500-char note limit). **Implemented 2026-12-06**: every endpoint below except Google sign-in (start, callback, exchange), which waits for a Google OAuth client. Real email sending (Gmail SMTP, Q13) is also not wired: development writes emails to files, tests capture them in memory.
+Status: **approved 2026-12-06** (including the 60-day refresh cap and the 500-char note limit). **Implemented 2026-12-06**: every endpoint below, including Google sign-in and real email through Gmail SMTP (Q13). Tests capture email in memory and use a fake Google backchannel.
 Contract source: `../Budget-tracker/docs/backend-handoff.md` and the ports in `../Budget-tracker/src/data/**/I*Repository.ts`. If this file disagrees with those, they win, or we change both in the same commit (frontend repo owns the contract).
 
 ## 1. Conventions (apply to every endpoint)
@@ -41,8 +41,8 @@ Error columns list the dotted codes (HTTP status in the registry). Every endpoin
 | `signIn` | `POST /v1/auth/login` | `{ email, password }` | `200 AuthTokens` | Anon | `auth.invalid-credentials` 401, `auth.locked-out` 429 (+`Retry-After`), `auth.email-unconfirmed` 403 |
 | (forgot password) | `POST /v1/auth/forgot-password` | `{ email }` | `204` always (no account enumeration); sends a reset email if the account exists and has a password | Anon | none |
 | (reset password) | `POST /v1/auth/reset-password` | `{ userId, token, newPassword }` | `204`. Revokes **all** the user's refresh tokens. | Anon | `auth.reset-token-invalid` 422, `auth.weak-password` 422 |
-| `signInWithOAuth('google', redirectTo)` **(not built yet: needs a Google OAuth client)** | `GET /v1/auth/google/start?redirectTo=<url>` | query only; `redirectTo` must match the configured allow-list | `302` to Google. Browser navigation, not `fetch`. | Anon | `auth.redirect-not-allowed` 400 (rendered as problem+json, nothing redirected) |
-| (completes OAuth) | `GET /v1/auth/google/callback` | provider params (framework-owned) | `302` to `redirectTo?code=<one-time>`; on failure `redirectTo?error=<code>`. Creates user + profile + Personal household atomically on first login. | Anon | `auth.external-login-failed` (via redirect) |
+| `signInWithOAuth('google', redirectTo)` | `GET /v1/auth/google/start?redirectTo=<url>&timeZone=<iana>` | query only; `redirectTo` must be an absolute http(s) URL on an origin of the allow-list (`Cors:AllowedOrigins` plus `App:FrontendBaseUrl`), no user info. `timeZone` (optional, additive) is the browser's zone, used only if this sign-in creates the account. | `302` to Google (authorization code + PKCE). Browser navigation, not `fetch`. Sets only the transient correlation cookie (`path=/v1/auth/google/callback`, HttpOnly, SameSite=Lax). | Anon | `auth.redirect-not-allowed` 400, `auth.provider-not-configured` 404 (no Google client configured); both problem+json, nothing redirected |
+| (completes OAuth) | `GET /v1/auth/google/callback` | provider params (handled by the Google authentication handler, not a controller) | `302` to `redirectTo?code=<one-time>`; on any failure (cancelled, state or cookie mismatch, unverified email, unconfirmed account with that email) `redirectTo?error=auth.external-login-failed`. Creates user + profile + Personal household atomically on first login. Never sets an auth cookie. | Anon | `auth.external-login-failed` (via redirect) |
 | (completes OAuth) | `POST /v1/auth/exchange` | `{ code }` (60s, single use, stored hashed) | `200 AuthTokens` | Anon | `auth.exchange-code-invalid` 401 |
 | `getSession` (after a reload the client first calls `refresh`) | `GET /v1/auth/session` | none | `200 { user: { id, email } }` | Authed | none |
 | (session keep-alive) | `POST /v1/auth/refresh` | `{ refreshToken }` | `200 AuthTokens`; old refresh token is consumed | Anon (the refresh token is the credential) | `auth.refresh-invalid` 401, `auth.refresh-reuse-detected` 401 (whole family revoked) |
@@ -55,7 +55,7 @@ Email flows (Q3 and Q4 answered: both in v1):
 - None of the confirm / resend / forgot / reset operations exist in `IAuthRepository` today. The frontend needs new port methods and screens (a "check your email" state after sign-up, a confirm landing page, forgot and reset pages). Listed in section 10.
 - Links in emails point at the **frontend** (`{FrontendBaseUrl}/confirm-email?userId=&token=` and `/reset-password?...`). `FrontendBaseUrl` comes from configuration and is validated against the same allow-list as `redirectTo`. The page reads the token and POSTs it in a body; single-use, short expiry (confirm 24 h, reset 1 h). These are the only tokens that ever appear in a URL, which is unavoidable for emailed links.
 - Google users arrive with a confirmed email. A Google sign-in whose email matches an existing password account links to it only if that email is confirmed.
-- Email sending sits behind `IEmailSender`; development uses a log/file sender, tests use an in-memory one. The production provider is Q13.
+- Email sending sits behind `IEmailSender`, chosen by `Email:Sender`: `smtp` (Gmail: `smtp.gmail.com:587`, STARTTLS, app password; Development uses it), `file` (writes `.txt` files), `none`. Tests use an in-memory sender. With `smtp`, startup fails if `Email:Smtp:Username`, `Email:Smtp:Password` or `Email:FromAddress` is missing.
 
 ## 3. Profile (`IProfileRepository`)
 
@@ -180,17 +180,18 @@ The API is designed so these are small adapter or port edits, but a few cannot b
 7. **`onboardingCompletedAt`** in `ProfileUpdate`: the server stamps the time; the client value only signals intent (section 3).
 8. **Email flows** (confirm, resend, forgot, reset) need new `IAuthRepository` methods and screens (section 2). `signUp` now always returns `null` (confirmation required) until the user confirms.
 9. **Undo for auto-posted entries** is Admin or toggle only (Q8), so the Recently posted list must hide Undo for Contributors without the delete toggle.
-10. **Sign-up** sends the browser's IANA `timeZone` (optional, default UTC) and the password rule becomes "at least 8 characters" (was 6).
-11. **Realtime** (section 12): subscribe with `fetch` streaming and the bearer token; on `household.changed`, invalidate the listed resources' queries.
+10. **Google sign-in**: navigate the browser to `/v1/auth/google/start?redirectTo=<frontend callback page>&timeZone=<browser zone>`; the callback page reads `?code=` and POSTs it to `/v1/auth/exchange` within 60 seconds, or shows `?error=`. New port flow, replacing Supabase's OAuth.
+11. **Sign-up** sends the browser's IANA `timeZone` (optional, default UTC) and the password rule becomes "at least 8 characters" (was 6).
+12. **Realtime** (section 12): subscribe with `fetch` streaming and the bearer token; on `household.changed`, invalidate the listed resources' queries.
 
 ## 11. Error code registry (stable; additions are non-breaking, renames are breaking)
 
 | HTTP | `DataError.code` | `code` values |
 | --- | --- | --- |
 | 400 | invalid | `request.malformed`, `auth.redirect-not-allowed` |
-| 401 | unauthenticated | `auth.unauthenticated`, `auth.invalid-credentials`, `auth.refresh-invalid`, `auth.refresh-reuse-detected`, `auth.exchange-code-invalid` |
+| 401 | unauthenticated | `auth.unauthenticated`, `auth.invalid-credentials`, `auth.refresh-invalid`, `auth.refresh-reuse-detected`, `auth.exchange-code-invalid`, `auth.external-login-failed` (only ever delivered as `?error=` on the Google redirect) |
 | 403 | forbidden | `household.not-a-member`, `household.admin-only`, `household.invite-not-allowed`, `category.manage-not-allowed`, `category.system-readonly`, `transaction.edit-not-allowed`, `transaction.delete-not-allowed`, `recurring.edit-not-allowed`, `recurring.delete-not-allowed`, `auth.email-unconfirmed` |
-| 404 | not-found | `profile.not-found`, `category.not-found`, `transaction.not-found`, `recurring.not-found`, `occurrence.not-found`, `invite.not-found`, `resource.not-found` |
+| 404 | not-found | `profile.not-found`, `category.not-found`, `transaction.not-found`, `recurring.not-found`, `occurrence.not-found`, `invite.not-found`, `resource.not-found`, `auth.provider-not-configured` |
 | 409 | conflict | `auth.email-taken`, `category.name-taken`, `category.in-use-by-recurring`, `transaction.stale-version`, `household.already-member`, `household.last-member-needs-confirm`, `occurrence.already-confirmed`, `idempotency.in-progress` |
 | 422 | invalid | `validation.failed`, `auth.confirmation-token-invalid`, `auth.reset-token-invalid`, `request.invalid-cursor`, `request.range-too-large`, `request.too-many-ids`, `auth.weak-password`, `auth.invalid-email`, `household.time-zone-unknown`, `household.time-zone-required`, `household.personal-protected`, `household.use-leave`, `household.person-not-member`, `invite.invalid-or-expired`, `transaction.category-unavailable`, `recurring.category-unavailable`, `recurring.rule-mismatch`, `occurrence.not-a-due-date`, `idempotency.key-reuse` |
 | 429 | rate-limited | `rate-limit.exceeded`, `auth.locked-out` |
@@ -212,5 +213,4 @@ Notes: hints are published only after the commit (a failed write publishes nothi
 
 ## 13. Deferred (not in v1)
 
-- **Google sign-in** (section 2): needs a Google OAuth client id and secret; built when those exist.
 - **Dual entry**: additive endpoint described in section 6.

@@ -108,7 +108,7 @@ Budget-tracker-api/
 
 - **Actor and authorization.** `ICurrentUser` (Application port, implemented in the Api from the JWT `sub`) is the only way to get a user id. Request/command types never carry one (an architecture test forbids properties named `UserId`/`ProfileId`/`CreatedBy` on commands). A handler resolves the actor's membership, calls `HouseholdPolicy`, and returns `Error.Forbidden` / `Error.NotFound`. Non-members: 403 on household routes, 404 on row routes (endpoints.md).
 - **No global EF query filters for tenancy**: they behave like RLS but silently break the worker and migrations. Every query is explicitly scoped by `householdId`; the isolation tests are the safety net.
-- **Tokens.** Access JWT 15 min (`sub`, `email`, `jti`). Refresh: 256-bit random, stored as SHA-256 with `family_id`, `expires_at`, absolute cap, `replaced_by`, `revoked_at`; reuse revokes the family. Google callback exchanges a one-time code (hashed, 60 s) for tokens.
+- **Tokens.** Access JWT 15 min (`sub`, `email`, `jti`). Refresh: 256-bit random, stored as SHA-256 with `family_id`, `expires_at`, absolute cap, `replaced_by`, `revoked_at`; reuse revokes the family. Google sign-in: the Google handler (code + PKCE) hands its ticket to `ExternalSignInCommand`, never to a cookie; the callback redirects with a one-time code (in memory, hashed, 60 s, single use) that `POST /v1/auth/exchange` trades for tokens. Redirect targets are checked against `RedirectAllowList`.
 - **Concurrency.** `transactions.version` is an EF concurrency token; the client's `version` is compared explicitly; mismatch is 409 `transaction.stale-version`.
 - **Recurring.** `IRecurringReconciler.ReconcileHouseholdAsync(householdId)` computes "today" from the household's IANA zone via `TimeProvider`, runs the Due math with unbounded catch-up, and hands each Due occurrence to `IOccurrencePoster`, which posts it in its own transaction: raw `INSERT ... ON CONFLICT DO NOTHING RETURNING` for the transaction (else `SELECT` the winner), then the same for the confirmed occurrence; if the occurrence already exists for another transaction (skipped or undone meanwhile) it rolls back. The worker sweeps hourly under `pg_try_advisory_lock`, a fresh DI scope per household (failures isolated and logged), as the system (`createdBy = null`). Template create/update raise `RecurringScheduleChanged`; its consumer reconciles that household right after the commit. Undo, skip and delete are ordinary EF commands in one transaction.
 - **Realtime.** `AppDbContext` records which households a save touched (`ChangeCollector`) and publishes `HouseholdChanged` hints to the in-process `IHouseholdChangeFeed` only after the commit; the reconciler publishes its own. The Events controller streams them as SSE (`ready`, `household.changed`, `heartbeat`).
@@ -140,10 +140,10 @@ Rules: test first for domain logic and each endpoint's error codes; integration 
 
 ## 8. Build order
 
-All phases were done on 2026-12-06 (186 unit, 166 integration tests green), except Google sign-in and real email sending (both need third-party credentials).
+All phases were done on 2026-12-06, including Google sign-in and Gmail delivery (186 unit, 185 integration tests green).
 
 0. **Skeleton (done).**
-1. **Auth + profile + households (done, minus Google sign-in).**
+1. **Auth + profile + households (done).**
 2. **Categories (done).**
 3. **Transactions (done):** pagination, idempotency, concurrency.
 4. **Recurring (done):** calculators, reconcile, worker, undo/skip/delete.

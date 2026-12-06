@@ -1,18 +1,16 @@
 # TODO
 
-Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented and tested** (186 unit, 166 integration tests green), except the parts that need third-party credentials: Google sign-in and real email sending.
+Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented and tested** (186 unit, 185 integration tests green), including Google sign-in and email through Gmail SMTP.
 
 ## Pick up here
 
-1. **Apply the first migration to the local dev database** (not done: it changes your database, so it waits for you). With Docker up: `docker compose up -d db`, then
-   `dotnet ef database update -p src/BudgetTracker.Infrastructure -s src/BudgetTracker.Api`.
-   The migration is `InitialSchema` in `src/BudgetTracker.Infrastructure/Persistence/Migrations/`; it was never applied anywhere except throwaway test containers, so it can still be regenerated freely.
-2. Run the API: `dotnet run --project src/BudgetTracker.Api --launch-profile http`. Scalar at http://localhost:5222/scalar. In Development, with no `Jwt:SigningKey` set, tokens are signed with a random per-process key (sessions end on restart); set one with `dotnet user-secrets set Jwt:SigningKey <32+ chars> --project src/BudgetTracker.Api` to keep them. Emails (confirm, reset) are written as `.txt` files (path is logged); open the link from there.
-3. Frontend: the contract changes in `docs/endpoints.md` section 10 (items 1 to 11), then generate types from `/openapi/v1.json` and write the API data source.
+1. Run the API: `docker compose up -d db`, then `dotnet run --project src/BudgetTracker.Api --launch-profile http` (or restart `dotnet watch`). Scalar at http://localhost:5222/scalar. The `InitialSchema` migration is applied to the local dev database.
+2. Try Google sign-in in a browser: open `http://localhost:5222/v1/auth/google/start?redirectTo=http://localhost:3000/auth/callback`. It ends on the frontend URL with `?code=` (POST it to `/v1/auth/exchange` within 60 s). Only Google accounts listed as test users on the consent screen can sign in while it is in Testing.
+3. Frontend: the contract changes in `docs/endpoints.md` section 10 (items 1 to 12), then generate types from `/openapi/v1.json` and write the API data source.
 
-## Needs third-party setup (deferred by decision, 2026-12-06)
+## Local secrets
 
-Local secrets go in user-secrets (stored in `~/.microsoft/usersecrets/<UserSecretsId>/secrets.json`, outside the repo; the API project has a `UserSecretsId`). Run each once from the repo root; check with `dotnet user-secrets list --project src/BudgetTracker.Api`. In production the same keys are environment variables, with `__` for `:` (e.g. `Email__Smtp__Password`).
+Secrets live in user-secrets (`~/.microsoft/usersecrets/<UserSecretsId>/secrets.json`, outside the repo; the API project has a `UserSecretsId`). The Gmail and Google keys below are set on this machine (the JWT key is optional). Check with `dotnet user-secrets list --project src/BudgetTracker.Api` (prints values: run it yourself). Type the quotes as plain `"`: smart quotes from Notes or a web page end up inside the value. In production the same keys are environment variables, with `__` for `:` (e.g. `Email__Smtp__Password`).
 
 ```
 # Gmail (account with 2-Step Verification; app password from https://myaccount.google.com/apppasswords)
@@ -29,15 +27,18 @@ dotnet user-secrets set "Authentication:Google:ClientSecret" "<client secret>" -
 dotnet user-secrets set "Jwt:SigningKey" "<any random string, 32+ characters>" --project src/BudgetTracker.Api
 ```
 
-The key names are what the code will read once the Gmail sender and Google sign-in are built.
+Development sends real email (`Email:Sender` = `smtp` in `appsettings.Development.json`); set it to `file` to write `.txt` files instead.
 
-- [ ] **Gmail SMTP sender** (Q13): sending address, app password in user-secrets / environment, production `App:FrontendBaseUrl`. Implement `IEmailSender` with SMTP and select it with `Email:Sender`.
-- [ ] **Google sign-in**: OAuth client id and secret; then `GET /v1/auth/google/start`, `/callback` (transient correlation cookies scoped to `/v1/auth/google` only), `POST /v1/auth/exchange` (one-time code, 60 s, hashed), the `redirectTo` allow-list, and the "no cookies except the correlation ones" test.
+## Before production
+
+- [ ] Google: add the deployed callback `https://<api host>/v1/auth/google/callback` to the OAuth client, and publish the consent screen (Testing mode allows listed test users only).
+- [ ] Behind a reverse proxy, add `UseForwardedHeaders` so the Google `redirect_uri` uses the public scheme and host.
+- [ ] Environment: `Email__Sender=smtp` plus the email keys, `Authentication__Google__*`, `Jwt__SigningKey`, `App__FrontendBaseUrl`, `Cors__AllowedOrigins__0`, the connection string.
 
 ## Known limits and follow-ups
 
 - [ ] Realtime: membership is checked when a stream opens, not continuously; a removed member keeps receiving hints (no data) until they reconnect. Consider closing streams on membership change or token expiry.
-- [ ] Realtime feed is in-process: fine for one instance (the hosting decision); several instances need Postgres `LISTEN/NOTIFY` behind `IHouseholdChangeFeed`.
+- [ ] Realtime feed and Google exchange codes are in-process: fine for one instance (the hosting decision); several instances need Postgres `LISTEN/NOTIFY` behind `IHouseholdChangeFeed` and a shared store behind `IExchangeCodeStore`.
 - [ ] Identity checks emailed-token expiry against the real clock (it ignores `TimeProvider`), so token-expiry tests assert the configured lifespans instead of moving a fake clock.
 - [ ] The idempotency table (`idempotency_keys`) has no cleanup job yet; a key older than 24 h is ignored and replaced only when the same user reuses it, so unused rows accumulate.
 - [ ] Scalar: using 2.21.0; decide whether to move to 3.0.0.
@@ -55,4 +56,4 @@ The key names are what the code will read once the Gmail sender and Google sign-
 
 ## Housekeeping
 
-- [ ] `docs/open-questions.md` still contains the original question list below the answered table; trim it once Q13 is settled.
+- [ ] `docs/open-questions.md` still contains the original question list below the answered table; Q13 is settled, so it can be trimmed.
