@@ -12,6 +12,25 @@ Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented 
 
 ## Needs third-party setup (deferred by decision, 2026-12-06)
 
+Local secrets go in user-secrets (stored in `~/.microsoft/usersecrets/<UserSecretsId>/secrets.json`, outside the repo; the API project has a `UserSecretsId`). Run each once from the repo root; check with `dotnet user-secrets list --project src/BudgetTracker.Api`. In production the same keys are environment variables, with `__` for `:` (e.g. `Email__Smtp__Password`).
+
+```
+# Gmail (account with 2-Step Verification; app password from https://myaccount.google.com/apppasswords)
+dotnet user-secrets set "Email:Smtp:Username" "<gmail address>"        --project src/BudgetTracker.Api
+dotnet user-secrets set "Email:Smtp:Password" "<16-char app password>" --project src/BudgetTracker.Api
+dotnet user-secrets set "Email:FromAddress"   "<gmail address>"        --project src/BudgetTracker.Api
+dotnet user-secrets set "Email:FromName"      "Budget Tracker"         --project src/BudgetTracker.Api
+
+# Google sign-in (OAuth client, Web application, redirect URI http://localhost:5222/v1/auth/google/callback)
+dotnet user-secrets set "Authentication:Google:ClientId"     "<client id>"     --project src/BudgetTracker.Api
+dotnet user-secrets set "Authentication:Google:ClientSecret" "<client secret>" --project src/BudgetTracker.Api
+
+# Optional: keep sign-ins across API restarts (otherwise a random key per run)
+dotnet user-secrets set "Jwt:SigningKey" "<any random string, 32+ characters>" --project src/BudgetTracker.Api
+```
+
+The key names are what the code will read once the Gmail sender and Google sign-in are built.
+
 - [ ] **Gmail SMTP sender** (Q13): sending address, app password in user-secrets / environment, production `App:FrontendBaseUrl`. Implement `IEmailSender` with SMTP and select it with `Email:Sender`.
 - [ ] **Google sign-in**: OAuth client id and secret; then `GET /v1/auth/google/start`, `/callback` (transient correlation cookies scoped to `/v1/auth/google` only), `POST /v1/auth/exchange` (one-time code, 60 s, hashed), the `redirectTo` allow-list, and the "no cookies except the correlation ones" test.
 

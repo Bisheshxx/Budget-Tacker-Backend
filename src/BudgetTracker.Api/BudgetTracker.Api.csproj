@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
+  <PropertyGroup>
+    <!-- Local secrets live outside the repo (dotnet user-secrets), never in appsettings. -->
+    <UserSecretsId>b0c1cfdb-f24d-4ee0-856c-a2ad1c25458c</UserSecretsId>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Scalar.AspNetCore" />
