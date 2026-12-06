@@ -1,18 +1,27 @@
+using System.Security.Cryptography;
+using BudgetTracker.Api.Filters;
 using BudgetTracker.Api.Http;
 using BudgetTracker.Application;
+using BudgetTracker.Application.Abstractions;
 using BudgetTracker.Domain.SharedKernel;
 using BudgetTracker.Infrastructure;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Development needs no secret setup: without a configured key, tokens are signed with a per-process random key
+// (sessions end when the API restarts). Every other environment must configure Jwt:SigningKey.
+if (builder.Environment.IsDevelopment() && string.IsNullOrEmpty(builder.Configuration["Jwt:SigningKey"]))
+{
+    builder.Configuration["Jwt:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+}
+
 // Controllers (no views). One JSON policy for controllers and minimal handlers alike.
 builder.Services.ConfigureHttpJsonOptions(o => JsonDefaults.Apply(o.SerializerOptions));
 builder.Services
-    .AddControllers()
+    .AddControllers(options => options.Filters.Add<HouseholdMemberFilter>())
     .AddJsonOptions(o => JsonDefaults.Apply(o.JsonSerializerOptions))
     .ConfigureApiBehaviorOptions(options =>
         options.InvalidModelStateResponseFactory = context =>
@@ -64,15 +73,23 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
     });
 });
 
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+builder.Services.AddBearerAuthentication();
+builder.Services.AddApiRateLimits();
+
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
-builder.Services.AddOpenApi();
+builder.Services.AddApiOpenApi();
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseCors();
+app.UseAuthentication();
+app.UseRateLimiter();
+app.UseAuthorization();
 
 app.MapControllers();
 
@@ -89,7 +106,7 @@ if (app.Configuration.GetValue("OpenApi:Enabled", true))
         .AddDocument("v1", routePattern: "/openapi/v1.json"));
 }
 
-// Feature controllers live under /v1 (see Controllers/). Until then, unknown routes get a proper problem.
+// Unknown /v1 routes get a proper problem instead of an empty 404.
 app.MapFallback("/v1/{**path}", () => Error.NotFound(ProblemCodes.NotFound, "That endpoint does not exist.").ToProblem());
 
 app.Run();

@@ -1,4 +1,3 @@
-using System.Reflection;
 using BudgetTracker.Domain.SharedKernel;
 using FluentValidation;
 using Mediator;
@@ -32,32 +31,18 @@ public sealed class ValidationBehavior<TMessage, TResponse>(IEnumerable<IValidat
         }
 
         var fields = failures
-            .GroupBy(f => f.PropertyName)
+            .GroupBy(f => ToCamelCase(f.PropertyName))
             .ToDictionary(g => g.Key, g => g.Select(f => f.ErrorMessage).Distinct().ToArray());
 
-        var error = Error.Validation("validation.failed", "Some fields are not valid.", fields);
-        return FailureFactory<TResponse>.Create(error);
+        // A rule may carry a registry code (e.g. auth.invalid-email); otherwise the generic one.
+        var specific = failures.FirstOrDefault(f => f.ErrorCode?.Contains('.', StringComparison.Ordinal) == true);
+        var error = specific is null
+            ? Error.Validation("validation.failed", "Some fields are not valid.", fields)
+            : Error.Validation(specific.ErrorCode, specific.ErrorMessage, fields);
+        return ResultFactory<TResponse>.Failure(error);
     }
 
-    private static class FailureFactory<T>
-    {
-        public static readonly Func<Error, T> Create = Build();
-
-        private static Func<Error, T> Build()
-        {
-            if (typeof(T) == typeof(Result))
-            {
-                return error => (T)(object)Result.Failure(error);
-            }
-
-            if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(Result<>))
-            {
-                var method = typeof(T).GetMethod(nameof(Result.Failure), BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)!;
-                return error => (T)method.Invoke(null, [error])!;
-            }
-
-            throw new InvalidOperationException(
-                $"{typeof(T).Name} is not a Result. Every command and query must return Result or Result<T>.");
-        }
-    }
+    // Field names match the camelCase JSON the client sent ("AmountCents" -> "amountCents", "Rule.Day" -> "rule.day").
+    private static string ToCamelCase(string path) =>
+        string.Join('.', path.Split('.').Select(part => part.Length == 0 ? part : char.ToLowerInvariant(part[0]) + part[1..]));
 }
