@@ -1,6 +1,6 @@
 # Endpoints: port methods to HTTP
 
-Status: **proposal, awaiting review. No code exists yet.**
+Status: **approved 2026-12-06** (including the 60-day refresh cap and the 500-char note limit). **Implemented 2026-12-06**: every endpoint below except Google sign-in (start, callback, exchange), which waits for a Google OAuth client. Real email sending (Gmail SMTP, Q13) is also not wired: development writes emails to files, tests capture them in memory.
 Contract source: `../Budget-tracker/docs/backend-handoff.md` and the ports in `../Budget-tracker/src/data/**/I*Repository.ts`. If this file disagrees with those, they win, or we change both in the same commit (frontend repo owns the contract).
 
 ## 1. Conventions (apply to every endpoint)
@@ -16,8 +16,8 @@ Contract source: `../Budget-tracker/docs/backend-handoff.md` and the ports in `.
 | Unpaged lists | Plain JSON arrays, with a hard cap (5,000 rows). Over the cap: 422 `request.range-too-large`. |
 | Idempotency | `POST` **create** endpoints (marked `IK`) accept `Idempotency-Key` (optional, 8..64 chars, client-generated). Stored per `(userId, key)` for 24h with a hash of method + path + body. Replay returns the original status and body plus `Idempotent-Replayed: true`. Same key, different request: 422 `idempotency.key-reuse`. Same key still running: 409 `idempotency.in-progress`. |
 | Concurrency | Edits to transactions carry `version` in the body. Stale: 409 `transaction.stale-version`. |
-| Rate limits | `/auth/*` per IP and per email; invite preview/accept per user; global per-user fallback. Over: 429 `rate-limit.exceeded` with `Retry-After`. |
-| Errors | RFC 9457 `application/problem+json`: `{ type, title, status, code, detail, traceId, errors? }`. `code` is a stable dotted string (registry in section 11). `detail` is a user-readable sentence (the frontend shows it unchanged). `errors` is `{ field: [messages] }` on validation failures. The adapter derives `DataError.code` from the **HTTP status** (400/422 invalid, 401 unauthenticated, 403 forbidden, 404 not-found, 409 conflict, 429 rate-limited, other 5xx unknown; `network` is client-side only); the dotted `code` is for finer UI branching. |
+| Rate limits | `/auth/*` per IP (per-email limiting is covered by account lockout: 5 wrong passwords lock for 15 minutes); invite preview/accept per user; global per-user fallback. Limits come from `RateLimits:*` configuration. Over: 429 `rate-limit.exceeded` with `Retry-After`. |
+| Errors | RFC 9457 `application/problem+json`: `{ type, title, status, code, detail, instance, traceId, errors? }` (`instance` is the request path, never the query string). `code` is a stable dotted string (registry in section 11). `detail` is a user-readable sentence (the frontend shows it unchanged). `errors` is `{ field: [messages] }` on validation failures. The adapter derives `DataError.code` from the **HTTP status** (400/422 invalid, 401 unauthenticated, 403 forbidden, 404 not-found, 409 conflict, 429 rate-limited, other 5xx unknown; `network` is client-side only); the dotted `code` is for finer UI branching. |
 
 Permission shorthand used below:
 
@@ -35,13 +35,13 @@ Error columns list the dotted codes (HTTP status in the registry). Every endpoin
 
 | Port method | Endpoint | Request | Response | Auth | Errors |
 | --- | --- | --- | --- | --- | --- |
-| `signUp` | `POST /v1/auth/register` | `{ email, password }` | `202 { confirmationRequired: true }` (email confirmation is **on in v1**). No tokens; the adapter returns `null`, matching the port's `AuthSession \| null`. Creates user, profile, Personal household and Admin membership atomically, then sends the confirmation email. | Anon | `auth.email-taken` 409, `auth.weak-password` 422, `auth.invalid-email` 422 |
+| `signUp` | `POST /v1/auth/register` | `{ email, password, timeZone? }`. Password at least 8 characters (the frontend currently says 6: follow-up). `timeZone` is the IANA zone for the Personal household, default `UTC` (additive; the frontend should send the browser's zone). | `202 { confirmationRequired: true }` (email confirmation is **on in v1**). No tokens; the adapter returns `null`, matching the port's `AuthSession \| null`. Creates user, profile, Personal household and Admin membership atomically, then sends the confirmation email. | Anon | `auth.email-taken` 409, `auth.weak-password` 422, `auth.invalid-email` 422 |
 | (confirm email) | `POST /v1/auth/confirm-email` | `{ userId, token }` (from the emailed link; the frontend page POSTs them) | `200 AuthTokens` (signs the user in; saves a login step) | Anon | `auth.confirmation-token-invalid` 422 |
 | (resend confirmation) | `POST /v1/auth/resend-confirmation` | `{ email }` | `204` always (no account enumeration); rate-limited per email | Anon | none |
 | `signIn` | `POST /v1/auth/login` | `{ email, password }` | `200 AuthTokens` | Anon | `auth.invalid-credentials` 401, `auth.locked-out` 429 (+`Retry-After`), `auth.email-unconfirmed` 403 |
 | (forgot password) | `POST /v1/auth/forgot-password` | `{ email }` | `204` always (no account enumeration); sends a reset email if the account exists and has a password | Anon | none |
 | (reset password) | `POST /v1/auth/reset-password` | `{ userId, token, newPassword }` | `204`. Revokes **all** the user's refresh tokens. | Anon | `auth.reset-token-invalid` 422, `auth.weak-password` 422 |
-| `signInWithOAuth('google', redirectTo)` | `GET /v1/auth/google/start?redirectTo=<url>` | query only; `redirectTo` must match the configured allow-list | `302` to Google. Browser navigation, not `fetch`. | Anon | `auth.redirect-not-allowed` 400 (rendered as problem+json, nothing redirected) |
+| `signInWithOAuth('google', redirectTo)` **(not built yet: needs a Google OAuth client)** | `GET /v1/auth/google/start?redirectTo=<url>` | query only; `redirectTo` must match the configured allow-list | `302` to Google. Browser navigation, not `fetch`. | Anon | `auth.redirect-not-allowed` 400 (rendered as problem+json, nothing redirected) |
 | (completes OAuth) | `GET /v1/auth/google/callback` | provider params (framework-owned) | `302` to `redirectTo?code=<one-time>`; on failure `redirectTo?error=<code>`. Creates user + profile + Personal household atomically on first login. | Anon | `auth.external-login-failed` (via redirect) |
 | (completes OAuth) | `POST /v1/auth/exchange` | `{ code }` (60s, single use, stored hashed) | `200 AuthTokens` | Anon | `auth.exchange-code-invalid` 401 |
 | `getSession` (after a reload the client first calls `refresh`) | `GET /v1/auth/session` | none | `200 { user: { id, email } }` | Authed | none |
@@ -49,7 +49,7 @@ Error columns list the dotted codes (HTTP status in the registry). Every endpoin
 | `signOut` | `POST /v1/auth/logout` | `{ refreshToken }` | `204`. Always 204, even for an unknown token, so it is safe to retry. Revokes the token's family. | Anon | none |
 | `onAuthStateChange` | none | client-side event emitter | n/a | n/a | n/a |
 
-`AuthTokens` = `{ accessToken, expiresIn (seconds), refreshToken, user: { id, email } }`. The access JWT carries only `sub`, `email`, `jti`, `exp`. Access ~15 min. Refresh token: opaque random, stored hashed, rotating, with an absolute lifetime cap (proposed 60 days).
+`AuthTokens` = `{ accessToken, expiresIn (seconds), refreshToken, user: { id, email } }`. The access JWT carries only `sub`, `email`, `jti`, `exp`. Access ~15 min. Refresh token: opaque random, stored hashed, rotating, with an absolute lifetime cap of 60 days.
 
 Email flows (Q3 and Q4 answered: both in v1):
 - None of the confirm / resend / forgot / reset operations exist in `IAuthRepository` today. The frontend needs new port methods and screens (a "check your email" state after sign-up, a confirm landing page, forgot and reset pages). Listed in section 10.
@@ -111,14 +111,14 @@ Delete note: transactions fall back to Uncategorized (`categoryId` null) as toda
 | Port method | Endpoint | Request | Response | Auth | Errors |
 | --- | --- | --- | --- | --- | --- |
 | `listPage` | `GET /v1/households/{householdId}/transactions?from=&to=&limit=&cursor=` | `from`/`to` optional `YYYY-MM-DD`, half-open `[from, to)` | `200 { items: Transaction[], nextCursor }`, ordered `(transactionDate, id)` descending | Member | `household.not-a-member` 403, `request.invalid-cursor` 422, `validation.failed` 422 (`to <= from`) |
-| `listInRange` | `GET /v1/households/{householdId}/transactions/range?start=&end=` | both required, half-open | `200 Transaction[]` ascending by `(transactionDate, id)` | Member | `household.not-a-member` 403, `request.range-too-large` 422, `validation.failed` 422 |
+| `listInRange` | `GET /v1/households/{householdId}/transactions/range?start=&end=` | both required, half-open | `200 Transaction[]` ascending by `(transactionDate, id)`, at most 5,000 rows | Member | `household.not-a-member` 403, `request.range-too-large` 422, `validation.failed` 422 |
 | `create` | `POST /v1/households/{householdId}/transactions` `IK` | `{ categoryId \| null, type, amountCents, note \| null, transactionDate }` | `201 Transaction` | Member | `household.not-a-member` 403, `transaction.category-unavailable` 422 (category is neither system nor this household's), `validation.failed` 422 |
 | `createForRecurringOccurrence` | **none, internal** | n/a | n/a | n/a | n/a |
 | `update` | `PUT /v1/transactions/{transactionId}` | `{ categoryId \| null, type, amountCents, note \| null, transactionDate, version }` | `200 Transaction` (version incremented) | Entry-edit | `transaction.not-found` 404, `transaction.edit-not-allowed` 403, `transaction.stale-version` 409, `transaction.category-unavailable` 422 |
 | `delete` | `DELETE /v1/transactions/{transactionId}` | none | `204`. If the row was posted by a template, this has **undo semantics** (occurrence flipped to `skipped` in the same transaction) so it can never silently re-post. | Entry-delete | `transaction.not-found` 404, `transaction.delete-not-allowed` 403 |
 
 Rules:
-- `amountCents` integer 1..2,147,483,647. `note` null or max 500 chars (proposed). `transactionDate` any valid date.
+- `amountCents` integer 1..2,147,483,647. `note` null or max 500 chars. `transactionDate` any valid date.
 - **Note default**: a transaction linked to a template and saved without a note takes the template's name. Applied in the domain code for every writer (worker, undo-then-edit, etc.). Clients cannot link a transaction to a template, so `recurringTransactionId` is **not accepted** on create.
 - A row can never move between households (no `householdId` in update).
 - **`createForRecurringOccurrence` has no endpoint.** Auto-posting is server-owned (`ReconcileService`, idempotent via the unique `(recurring_transaction_id, transaction_date)` index and raw `ON CONFLICT DO NOTHING`). The frontend port should drop this method (section 10, item 6).
@@ -126,7 +126,7 @@ Rules:
 
 ## 7. Recurring (`IRecurringTransactionRepository`)
 
-`RecurringTransaction` on the wire: `id, householdId, createdBy, categoryId, name, amountCents, kind, frequency, monthlyRule, firstDueDate, active, createdAt, deactivatedAt` (`userId` becomes `createdBy`).
+`RecurringTransaction` on the wire: `id, householdId, createdBy, categoryId, name, amountCents, kind, frequency, monthlyRule, firstDueDate, active, createdAt, deactivatedAt` (`userId` becomes `createdBy`). `monthlyRule` is the frontend's tagged union: `{ type: "day-of-month", day }` or `{ type: "nth-weekday", weekday, nth }` (`type` may appear anywhere in the object). Lists are ordered active first, then oldest-created first.
 
 Permissions here follow the handoff (§10.6): **create** any Member; **update / deactivate / delete / skip** the template's creator, or Admin, or the matching toggle (edit toggle for update, deactivate and skip; delete toggle for delete). (Q9 answered: follow the handoff; the old Supabase RLS was more permissive.)
 
@@ -157,7 +157,7 @@ Server rules (from the handoff, section 10):
 | --- | --- | --- | --- | --- | --- |
 | `getPeriodReport` | `GET /v1/households/{householdId}/reports/period?currentStart=&currentEnd=&previousStart=&previousEnd=` | four `YYYY-MM-DD` dates, each range half-open | `200 PeriodReport { comparison, weeks[], currentByCategory }` | Member | `household.not-a-member` 403, `validation.failed` 422 (end <= start, or a range over 400 days) |
 
-Math is a port of `src/shared/services/report-compute.util.ts`: expenses only feed spend-by-category; `deltaPercent` is null when the previous value is 0; `byCategory` deltas are largest absolute change first; weeks are 7-day slices from the Period start with a possibly shorter final slice. Tests reuse the frontend's fixtures.
+Amounts in the report are JSON integers that may exceed 32 bits (sums). Math is a port of `src/shared/services/report-compute.util.ts` (`Domain/Reports/ReportMath.cs`, tests ported case for case): expenses only feed spend-by-category; `deltaPercent` is null when the previous value is 0; `byCategory` deltas are largest absolute change first; weeks are 7-day slices from the Period start with a possibly shorter final slice. Tests reuse the frontend's fixtures.
 
 ## 9. Platform endpoints
 
@@ -180,6 +180,8 @@ The API is designed so these are small adapter or port edits, but a few cannot b
 7. **`onboardingCompletedAt`** in `ProfileUpdate`: the server stamps the time; the client value only signals intent (section 3).
 8. **Email flows** (confirm, resend, forgot, reset) need new `IAuthRepository` methods and screens (section 2). `signUp` now always returns `null` (confirmation required) until the user confirms.
 9. **Undo for auto-posted entries** is Admin or toggle only (Q8), so the Recently posted list must hide Undo for Contributors without the delete toggle.
+10. **Sign-up** sends the browser's IANA `timeZone` (optional, default UTC) and the password rule becomes "at least 8 characters" (was 6).
+11. **Realtime** (section 12): subscribe with `fetch` streaming and the bearer token; on `household.changed`, invalidate the listed resources' queries.
 
 ## 11. Error code registry (stable; additions are non-breaking, renames are breaking)
 
@@ -196,7 +198,19 @@ The API is designed so these are small adapter or port edits, but a few cannot b
 
 Mapping notes: Supabase used SQLSTATE `23514` for "invalid" business rules (invalid invite, personal household, wrong member), so those are 422 here to keep the same `DataError.code`. The old `42501` cases are 403.
 
-## 12. Deferred (not in v1)
+## 12. Realtime (`GET /v1/households/{householdId}/events`)
 
-- **Realtime**: `household.changed { householdId, resources[] }` over Server-Sent Events. The browser `EventSource` cannot send an `Authorization` header and we have no cookies, so (Q12 answered) the client reads the stream with `fetch` streaming (e.g. `@microsoft/fetch-event-source`) and the bearer token. Endpoint will be `GET /v1/households/{householdId}/events` (Member).
+Server-Sent Events, Member only (`household.not-a-member` 403 before the stream opens). The browser `EventSource` cannot send an `Authorization` header and there are no cookies, so (Q12) the client reads the stream with `fetch` streaming (e.g. `@microsoft/fetch-event-source`) and the bearer token.
+
+| Event | Data | Meaning |
+| --- | --- | --- |
+| `ready` | `{}` | The subscription is live; nothing published after it is missed. Sent first. |
+| `household.changed` | `{ householdId, resources: string[] }` | Some of the household's data changed and is committed. `resources` is a subset of `transactions`, `categories`, `recurring`, `members`, `settings`. A hint only: the client refetches, it never treats this as data. |
+| `heartbeat` | `{}` | Sent after 25 seconds of quiet so proxies keep the stream open. |
+
+Notes: hints are published only after the commit (a failed write publishes nothing) and include the worker's auto-posts. Membership and the token are checked when the stream opens; a client should reconnect when its access token is refreshed. The feed is in-process (one API instance, matching the hosting decision); several instances would need Postgres `LISTEN/NOTIFY` behind the same interface.
+
+## 13. Deferred (not in v1)
+
+- **Google sign-in** (section 2): needs a Google OAuth client id and secret; built when those exist.
 - **Dual entry**: additive endpoint described in section 6.

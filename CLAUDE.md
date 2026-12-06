@@ -17,7 +17,7 @@ First-party .NET backend for the Budget Tracker app. The frontend lives in the s
 - ASP.NET Core Identity + EF Core + Npgsql. Access JWT (~15 min) plus rotating refresh token with reuse detection (revoke the whole family). Google sign-in through the external login flow, finished by a one-time code exchange.
 - **No auth cookies anywhere.** Tokens travel in JSON bodies and the `Authorization` header. CORS is a plain origin allow-list **without credentials**. Never put a token in a URL or a log.
 - Recurring auto-posting is **server-owned**: a `BackgroundService` sweeping hourly, per Household time zone, idempotent through unique constraints and `ON CONFLICT DO NOTHING`. The client never triggers it.
-- Email confirmation and password reset are **in v1**, behind `IEmailSender` (log sender in dev, in-memory in tests; production provider still open, Q13). Forgot/resend always return 204 (no account enumeration); a reset revokes all refresh tokens.
+- Email confirmation and password reset are **in v1**, behind `IEmailSender` (log sender in dev, in-memory in tests; production provider is Gmail SMTP with an app password from user-secrets / env vars, Q13). Forgot/resend always return 204 (no account enumeration); a reset revokes all refresh tokens.
 - Google sign-in may use only transient correlation cookies scoped to `/v1/auth/google`; no session or auth cookie is ever set (a test enforces it).
 - Profile id equals user id (same GUID). Profile currency / Period day are stored on the Personal household and projected through `/v1/profile`.
 - Permissions: auto-posted entries have no author (only Admin or the toggles can edit/delete/undo them); template changes follow creator / Admin / toggle; any member may call the reconcile repair endpoint.
@@ -41,7 +41,7 @@ First-party .NET backend for the Budget Tracker app. The frontend lives in the s
 - Use raw SQL only for the two idempotent recurring writes (`ON CONFLICT`); everything else is EF.
 - No MediatR (commercial) and no AutoMapper. Repositories exist only for aggregates (commands); queries project straight from `IReadDb` with no tracking and never load aggregates. Handlers do not call `SaveChanges`; the unit-of-work behavior commits commands.
 - Authorization rules (role x toggles x authorship) live in the domain (`HouseholdPolicy`); handlers call it explicitly. No user id on any command or query; the actor comes from `ICurrentUser`.
-- Layout per use case: `Application/<Feature>/<UseCase>/{Command|Query, Handler, Validator, Response}`; controllers in `Api/Controllers/<Feature>Controller.cs`: `[Route(ApiRoutes.V1 + "/<feature>")]`, derive `ApiControllerBase`, inject `ISender`, one command/query per action, return `FromResult(...)`. API controllers only, no views. Validation lives in FluentValidation, not DataAnnotations.
+- Layout: each use case is a Command|Query record with its Validator and Handler, side by side. Households uses a folder per use case (`Application/Households/<UseCase>/`); later features keep a feature's use cases in one file (`Application/<Feature>/<Feature>UseCases.cs`) with the shared wire records on top; controllers in `Api/Controllers/<Feature>Controller.cs`: `[Route(ApiRoutes.V1 + "/<feature>")]`, derive `ApiControllerBase`, inject `ISender`, one command/query per action, return `FromResult(...)`. API controllers only, no views. Validation lives in FluentValidation, not DataAnnotations.
 - Build order: skeleton, then auth + profile + households, categories, transactions, recurring (+ worker), reports, realtime. Do not start a phase before the previous one's tests are green.
 - Secrets: never commit them. User-secrets locally, environment variables in deployment.
 - Do not commit, push, create databases, or touch the frontend repo unless asked. Before dropping or resetting a database or rewriting a migration that has been applied anywhere, ask.
@@ -52,9 +52,9 @@ First-party .NET backend for the Budget Tracker app. The frontend lives in the s
 - `docker compose up -d db`: local Postgres for development.
 - `dotnet build` / `dotnet test` (the .NET 10 SDK runs xUnit v3 on Microsoft.Testing.Platform, set in `global.json`). Integration tests start their own Postgres through Testcontainers; Docker must be running.
 - `dotnet test --project tests/BudgetTracker.UnitTests`: fast loop for the pure logic (no Docker).
-- `dotnet ef migrations add <Name> -p src/BudgetTracker.Api` / `dotnet ef database update`.
+- `dotnet ef migrations add <Name> -p src/BudgetTracker.Infrastructure -s src/BudgetTracker.Api -o Persistence/Migrations` / `dotnet ef database update -p src/BudgetTracker.Infrastructure -s src/BudgetTracker.Api`. Migrations are generated code (analyzers skip them via `.editorconfig`).
 - OpenAPI document: `/openapi/v1.json`; the frontend generates its TypeScript types from it.
 
 ## Status
 
-Phase 0 (skeleton) is done and green (37 unit, 22 integration tests): solution and four projects, controller base class, Result/Error/Entity kernel, mediator + validation behavior, problem+json, CORS, health, OpenAPI, Testcontainers fixture, CI. Phase 1 in progress: the `Household` aggregate, `HouseholdPolicy`, and the create / settings / remove / transfer / leave handlers are built and unit-tested (117 unit tests, no database). Not yet: EF persistence and migration, `UnitOfWorkBehavior`, queries, auth, profile, controllers (these need Docker; local DB is on port 5433). Q13 (email provider) does not block it.
+All phases (0 to 6) are implemented and green on 2026-12-06: 186 unit and 166 integration tests. Every endpoint in `docs/endpoints.md` exists except Google sign-in; email goes to a file sender in development and an in-memory sender in tests (Gmail SMTP, Q13, not wired). Both wait for third-party credentials (deferred by the user). The `InitialSchema` migration exists but has **not** been applied to the local dev database. Next steps are in `docs/TODO.md`.
