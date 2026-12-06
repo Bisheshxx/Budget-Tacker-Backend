@@ -179,6 +179,44 @@ internal sealed class IdentityService(
         return user is null ? null : new AuthUserResponse(user.Id, user.Email);
     }
 
+    public async Task<Result<ExternalAccount>> SignInExternalAsync(ExternalLogin login, CancellationToken cancellationToken)
+    {
+        var known = await users.FindByLoginAsync(login.Provider, login.ProviderKey);
+        if (known is not null)
+        {
+            return new ExternalAccount(known.Id, known.Email ?? string.Empty, Created: false);
+        }
+
+        // From here on the provider's word about the email is what links or creates an account.
+        if (!login.EmailVerified || string.IsNullOrWhiteSpace(login.Email))
+        {
+            return AuthErrors.ExternalLoginFailed;
+        }
+
+        var info = new UserLoginInfo(login.Provider, login.ProviderKey, login.Provider);
+        var existing = await users.FindByEmailAsync(login.Email);
+        if (existing is not null)
+        {
+            // An unconfirmed account may belong to someone who typed this address without owning it.
+            if (!existing.EmailConfirmed)
+            {
+                return AuthErrors.ExternalLoginFailed;
+            }
+
+            var linked = await users.AddLoginAsync(existing, info);
+            return linked.Succeeded ? new ExternalAccount(existing.Id, existing.Email ?? login.Email, Created: false) : AuthErrors.ExternalLoginFailed;
+        }
+
+        var user = new AppUser { Id = Guid.CreateVersion7(), UserName = login.Email, Email = login.Email, EmailConfirmed = true };
+        var created = await users.CreateAsync(user);
+        if (!created.Succeeded || !(await users.AddLoginAsync(user, info)).Succeeded)
+        {
+            return AuthErrors.ExternalLoginFailed;
+        }
+
+        return new ExternalAccount(user.Id, login.Email, Created: true);
+    }
+
     private Error LockedOut(AppUser user)
     {
         // Clamped to the lockout window, so the hint stays sane whichever clock Identity stamped LockoutEnd with.

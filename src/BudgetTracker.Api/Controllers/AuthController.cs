@@ -1,6 +1,7 @@
 using BudgetTracker.Api.Http;
 using BudgetTracker.Application.Auth;
 using BudgetTracker.Application.Auth.ConfirmEmail;
+using BudgetTracker.Application.Auth.ExchangeCode;
 using BudgetTracker.Application.Auth.ForgotPassword;
 using BudgetTracker.Application.Auth.GetSession;
 using BudgetTracker.Application.Auth.Login;
@@ -10,6 +11,7 @@ using BudgetTracker.Application.Auth.Register;
 using BudgetTracker.Application.Auth.ResendConfirmation;
 using BudgetTracker.Application.Auth.ResetPassword;
 using Mediator;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -17,8 +19,9 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace BudgetTracker.Api.Controllers;
 
 /// <summary>
-/// <c>IAuthRepository</c>. Tokens travel only in JSON bodies and the Authorization header; no cookie is ever set.
-/// Google sign-in (start, callback, exchange) is not built yet: it needs a Google OAuth client.
+/// <c>IAuthRepository</c>. Tokens travel only in JSON bodies and the Authorization header; no auth cookie is ever set.
+/// Google sign-in: <c>google/start</c> here, the callback is handled by the Google handler (<see cref="GoogleSignIn"/>),
+/// and <c>exchange</c> trades its one-time code for tokens.
 /// </summary>
 [Route(ApiRoutes.V1 + "/auth")]
 [EnableRateLimiting(RateLimitPolicies.Auth)]
@@ -35,6 +38,8 @@ public sealed class AuthController(ISender sender) : ApiControllerBase(sender)
     public sealed record ConfirmEmailRequest(Guid UserId, string Token);
 
     public sealed record ResetPasswordRequest(Guid UserId, string Token, string NewPassword);
+
+    public sealed record ExchangeRequest(string Code);
 
     /// <summary>Sign up. Returns 202: the account must confirm its email before it can sign in.</summary>
     [HttpPost("register")]
@@ -95,4 +100,45 @@ public sealed class AuthController(ISender sender) : ApiControllerBase(sender)
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken ct) =>
         FromResult(await Sender.Send(new ResetPasswordCommand(request.UserId, request.Token, request.NewPassword), ct));
+
+    /// <summary>
+    /// Browser navigation (not fetch): redirects to Google. Afterwards the browser lands on <paramref name="redirectTo"/>
+    /// with <c>?code=</c> (trade it at <c>exchange</c>) or <c>?error=auth.external-login-failed</c>.
+    /// <paramref name="timeZone"/> is the browser's IANA zone, used only when this sign-in creates the account.
+    /// </summary>
+    [HttpGet("google/start")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status302Found)]
+    public async Task<IActionResult> GoogleStart(
+        [FromQuery] string? redirectTo,
+        [FromQuery] string? timeZone,
+        [FromServices] RedirectAllowList allowList,
+        [FromServices] IAuthenticationSchemeProvider schemes)
+    {
+        if (await schemes.GetSchemeAsync(GoogleSignIn.Scheme) is null)
+        {
+            return ProblemFor(AuthErrors.ProviderNotConfigured);
+        }
+
+        if (!allowList.IsAllowed(redirectTo))
+        {
+            return ProblemFor(AuthErrors.RedirectNotAllowed);
+        }
+
+        var properties = new AuthenticationProperties();
+        properties.Items[GoogleSignIn.RedirectItem] = redirectTo;
+        if (!string.IsNullOrWhiteSpace(timeZone) && timeZone.Length <= 64)
+        {
+            properties.Items[GoogleSignIn.TimeZoneItem] = timeZone;
+        }
+
+        return Challenge(properties, GoogleSignIn.Scheme);
+    }
+
+    /// <summary>Trades the one-time code from the Google redirect for tokens. Single use, valid 60 seconds.</summary>
+    [HttpPost("exchange")]
+    [AllowAnonymous]
+    [ProducesResponseType<AuthTokensResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Exchange(ExchangeRequest request, CancellationToken ct) =>
+        FromResult(await Sender.Send(new ExchangeCodeCommand(request.Code), ct));
 }

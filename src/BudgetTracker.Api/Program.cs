@@ -76,6 +76,7 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddBearerAuthentication();
+builder.Services.AddGoogleSignIn(builder.Configuration);
 builder.Services.AddApiRateLimits();
 
 builder.Services.AddApplication();

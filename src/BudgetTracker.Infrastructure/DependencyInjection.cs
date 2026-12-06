@@ -58,10 +58,16 @@ public static class DependencyInjection
         services.AddScoped<ChangeCollector>();
         services.AddSingleton<IdempotencyStore>();
 
-        services.AddOptions<EmailOptions>().BindConfiguration(EmailOptions.Section);
+        services.AddOptions<EmailOptions>()
+            .BindConfiguration(EmailOptions.Section)
+            .Validate(
+                o => o.Sender != "smtp" || o.SmtpConfigured,
+                "Email:Sender is smtp but Email:Smtp:Username, Email:Smtp:Password or Email:FromAddress is missing (user-secrets or environment).")
+            .ValidateOnStart();
         services.AddScoped<IEmailSender>(sp =>
             sp.GetRequiredService<IOptions<EmailOptions>>().Value.Sender switch
             {
+                "smtp" => ActivatorUtilities.CreateInstance<SmtpEmailSender>(sp),
                 "file" => ActivatorUtilities.CreateInstance<FileEmailSender>(sp),
                 _ => ActivatorUtilities.CreateInstance<UnconfiguredEmailSender>(sp),
             });
@@ -107,5 +113,6 @@ public static class DependencyInjection
 
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<ITokenService, TokenService>();
+        services.AddSingleton<IExchangeCodeStore, ExchangeCodeStore>();
     }
 }

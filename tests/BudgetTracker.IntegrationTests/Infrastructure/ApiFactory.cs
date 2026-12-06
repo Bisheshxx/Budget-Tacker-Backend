@@ -9,7 +9,10 @@ using Microsoft.Extensions.Time.Testing;
 namespace BudgetTracker.IntegrationTests.Infrastructure;
 
 /// <summary>The real API against a real Postgres, with the clock pinned and email captured in memory.</summary>
-public sealed class ApiFactory(string connectionString, IReadOnlyDictionary<string, string>? settings = null) : WebApplicationFactory<Program>
+public sealed class ApiFactory(
+    string connectionString,
+    IReadOnlyDictionary<string, string>? settings = null,
+    Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
 {
     public const string AllowedOrigin = "http://localhost:3000";
     public const string SigningKey = "integration-tests-only-signing-key-0123456789";
@@ -41,6 +44,7 @@ public sealed class ApiFactory(string connectionString, IReadOnlyDictionary<stri
             services.AddSingleton<TimeProvider>(Clock);
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender>(Emails);
+            configureServices?.Invoke(services);
         });
     }
 }

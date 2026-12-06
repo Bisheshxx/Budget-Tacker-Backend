@@ -39,6 +39,34 @@ public interface IIdentityService
     Task<Result> ResetPasswordAsync(Guid userId, string token, string newPassword, CancellationToken cancellationToken);
 
     Task<AuthUserResponse?> FindAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Finds or creates the account behind an external sign-in (Google). A known login signs in. Otherwise the
+    /// provider must vouch for the email: an existing account with that email is linked only if its email is
+    /// confirmed (so nobody can pre-register someone's address and wait), and a new account starts confirmed and
+    /// without a password. Fails with <c>auth.external-login-failed</c>.
+    /// </summary>
+    Task<Result<ExternalAccount>> SignInExternalAsync(ExternalLogin login, CancellationToken cancellationToken);
+}
+
+/// <summary>What the provider told us. <c>ProviderKey</c> is its stable user id (Google's <c>sub</c>), never the email.</summary>
+public sealed record ExternalLogin(string Provider, string ProviderKey, string? Email, bool EmailVerified);
+
+/// <summary><c>Created</c> is true when this sign-in made the account (it still needs a profile and a Personal household).</summary>
+public sealed record ExternalAccount(Guid UserId, string Email, bool Created);
+
+/// <summary>
+/// One-time codes that finish an external sign-in: the callback redirects to the frontend with one, and the
+/// frontend trades it for tokens with <c>POST /v1/auth/exchange</c>. Single use, short-lived, stored only as a hash.
+/// </summary>
+public interface IExchangeCodeStore
+{
+    TimeSpan Lifetime { get; }
+
+    string Issue(Guid userId);
+
+    /// <summary>The user the code was issued for, or null if it is unknown, used or expired. A code redeems once.</summary>
+    Guid? Redeem(string code);
 }
 
 /// <summary>Access JWTs and rotating refresh tokens with reuse detection.</summary>
@@ -82,6 +110,18 @@ public static class AuthErrors
 
     public static Error ResetTokenInvalid { get; } =
         Error.Validation("auth.reset-token-invalid", "This reset link is invalid or has expired.");
+
+    public static Error ExternalLoginFailed { get; } =
+        Error.Unauthenticated("auth.external-login-failed", "We couldn't sign you in with that account.");
+
+    public static Error ExchangeCodeInvalid { get; } =
+        Error.Unauthenticated("auth.exchange-code-invalid", "That sign-in link has expired. Please try again.");
+
+    public static Error RedirectNotAllowed { get; } =
+        Error.Malformed("auth.redirect-not-allowed", "That redirect address is not allowed.");
+
+    public static Error ProviderNotConfigured { get; } =
+        Error.NotFound("auth.provider-not-configured", "Signing in with that provider is not available.");
 
     public static Error LockedOut(int retryAfterSeconds) =>
         Error.RateLimited("auth.locked-out", "Too many attempts. Please wait a few minutes and try again.") with

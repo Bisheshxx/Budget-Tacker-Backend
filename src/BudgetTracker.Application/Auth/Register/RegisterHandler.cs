@@ -22,22 +22,7 @@ internal sealed class RegisterHandler(
             return created.Error;
         }
 
-        var userId = created.Value;
-        var now = clock.GetUtcNow();
-        var zone = command.TimeZone is { } tz && TimeZoneInfo.TryFindSystemTimeZoneById(tz, out _) ? tz : "UTC";
-
-        var personal = Household.CreatePersonal(
-            Guid.CreateVersion7(),
-            userId,
-            new HouseholdSettings(PersonalName, DefaultCurrency, 1, zone, Permissions.Defaults),
-            now);
-        if (personal.IsFailure)
-        {
-            return personal.Error;
-        }
-
-        profiles.Add(UserProfile.Register(userId, command.Email.Trim(), now));
-        households.Add(personal.Value);
-        return new RegisterResponse(ConfirmationRequired: true);
+        var opened = NewAccount.Open(profiles, households, created.Value, command.Email.Trim(), command.TimeZone, clock.GetUtcNow());
+        return opened.IsFailure ? opened.Error : new RegisterResponse(ConfirmationRequired: true);
     }
 }

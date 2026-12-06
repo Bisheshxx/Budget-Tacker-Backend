@@ -1,6 +1,7 @@
 using BudgetTracker.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using BudgetTracker.Infrastructure.Realtime;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Xunit;
@@ -34,7 +35,8 @@ public sealed class TestHost : IAsyncLifetime
     }
 
     /// <summary>A second host on the same database with different settings (for example, tight rate limits).</summary>
-    public ApiFactory CreateFactory(IReadOnlyDictionary<string, string> settings) => new(_db.GetConnectionString(), settings);
+    public ApiFactory CreateFactory(IReadOnlyDictionary<string, string> settings, Action<IServiceCollection>? configureServices = null) =>
+        new(_db.GetConnectionString(), settings, configureServices);
 
     /// <summary>
     /// A host on its own fresh, migrated database in the same container: for tests whose effects are global
