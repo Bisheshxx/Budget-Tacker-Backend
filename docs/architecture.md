@@ -68,10 +68,10 @@ Budget-tracker-api/
     BudgetTracker.Application/
       Abstractions/        Behaviors/ (Validation, UnitOfWork), Persistence/ (IUnitOfWork, IReadDb, ConstraintErrors), Authorization/ (HouseholdAccess),
                            Events/ (domain event dispatch), ICurrentUser, Ports (IEmailSender, IHouseholdChangeFeed), Paging, SecureTokens
-      Households/          one folder per use case (CreateHousehold/, LeaveHousehold/, ...) plus Invites/ and Queries/
-      Auth/  Profile/  Categories/  Transactions/  Recurring/  Reports/  Realtime/
-                           one file per feature group (e.g. Categories/CategoryUseCases.cs): each use case is a
-                           Command|Query record, its Validator and its Handler, side by side; shared wire records on top
+      Auth/  Profile/  Households/ (+ Invites/)  Categories/  Transactions/  Recurring/  Reports/  Realtime/
+        <UseCase>/         <UseCase>Command|Query.cs, <UseCase>Validator.cs, <UseCase>Handler.cs  (one folder per use case,
+                           one type per file, namespace = folder, e.g. Transactions/CreateTransaction/)
+        *.cs               shared types of the feature at its root: responses, errors, validation and access helpers
       DependencyInjection.cs
     BudgetTracker.Infrastructure/
       Persistence/         AppDbContext (IUnitOfWork + IReadDb), Configurations/, Migrations/, Repositories.cs, DesignTimeDbContextFactory

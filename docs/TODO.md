@@ -20,7 +20,6 @@ Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented 
 - [ ] Realtime: membership is checked when a stream opens, not continuously; a removed member keeps receiving hints (no data) until they reconnect. Consider closing streams on membership change or token expiry.
 - [ ] Realtime feed is in-process: fine for one instance (the hosting decision); several instances need Postgres `LISTEN/NOTIFY` behind `IHouseholdChangeFeed`.
 - [ ] Identity checks emailed-token expiry against the real clock (it ignores `TimeProvider`), so token-expiry tests assert the configured lifespans instead of moving a fake clock.
-- [ ] Application layout: newer features keep each feature's use cases in one file (`Categories/CategoryUseCases.cs`) instead of a folder per use case; split them if a file grows unwieldy.
 - [ ] The idempotency table (`idempotency_keys`) has no cleanup job yet; a key older than 24 h is ignored and replaced only when the same user reuses it, so unused rows accumulate.
 - [ ] Scalar: using 2.21.0; decide whether to move to 3.0.0.
 

@@ -1,7 +1,14 @@
 using BudgetTracker.Api.Http;
 using BudgetTracker.Application.Auth;
+using BudgetTracker.Application.Auth.ConfirmEmail;
+using BudgetTracker.Application.Auth.ForgotPassword;
+using BudgetTracker.Application.Auth.GetSession;
+using BudgetTracker.Application.Auth.Login;
+using BudgetTracker.Application.Auth.Logout;
+using BudgetTracker.Application.Auth.Refresh;
 using BudgetTracker.Application.Auth.Register;
-using BudgetTracker.Application.Auth.Sessions;
+using BudgetTracker.Application.Auth.ResendConfirmation;
+using BudgetTracker.Application.Auth.ResetPassword;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

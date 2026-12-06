@@ -1,6 +1,11 @@
 using BudgetTracker.Api.Filters;
 using BudgetTracker.Application.Abstractions;
 using BudgetTracker.Application.Categories;
+using BudgetTracker.Application.Categories.CreateCategory;
+using BudgetTracker.Application.Categories.DeleteCategory;
+using BudgetTracker.Application.Categories.ListCategories;
+using BudgetTracker.Application.Categories.ListCategoriesPage;
+using BudgetTracker.Application.Categories.UpdateCategory;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
 

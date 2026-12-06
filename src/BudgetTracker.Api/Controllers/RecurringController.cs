@@ -1,5 +1,16 @@
 using BudgetTracker.Api.Filters;
 using BudgetTracker.Application.Recurring;
+using BudgetTracker.Application.Recurring.CreateRecurring;
+using BudgetTracker.Application.Recurring.DeactivateRecurring;
+using BudgetTracker.Application.Recurring.DeleteRecurring;
+using BudgetTracker.Application.Recurring.GetConfirmedHistory;
+using BudgetTracker.Application.Recurring.ListOccurrencesInRange;
+using BudgetTracker.Application.Recurring.ListRecentlyPosted;
+using BudgetTracker.Application.Recurring.ListRecurring;
+using BudgetTracker.Application.Recurring.ReconcileHousehold;
+using BudgetTracker.Application.Recurring.SkipOccurrence;
+using BudgetTracker.Application.Recurring.UndoOccurrence;
+using BudgetTracker.Application.Recurring.UpdateRecurring;
 using BudgetTracker.Domain.Recurring;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;

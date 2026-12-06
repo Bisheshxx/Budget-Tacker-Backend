@@ -2,6 +2,7 @@ using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using BudgetTracker.Api.Http;
 using BudgetTracker.Application.Realtime;
+using BudgetTracker.Application.Realtime.StreamHouseholdChanges;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
 

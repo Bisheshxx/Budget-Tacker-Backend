@@ -1,4 +1,6 @@
 using BudgetTracker.Application.Profile;
+using BudgetTracker.Application.Profile.GetProfile;
+using BudgetTracker.Application.Profile.UpdateProfile;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
 

@@ -1,4 +1,4 @@
-using BudgetTracker.Application.Reports;
+using BudgetTracker.Application.Reports.GetPeriodReport;
 using BudgetTracker.Domain.Reports;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
