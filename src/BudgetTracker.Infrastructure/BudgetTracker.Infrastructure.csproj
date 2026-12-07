@@ -15,4 +15,7 @@
     <ProjectReference Include="..\BudgetTracker.Application\BudgetTracker.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="BudgetTracker.IntegrationTests" />
+  </ItemGroup>
 </Project>

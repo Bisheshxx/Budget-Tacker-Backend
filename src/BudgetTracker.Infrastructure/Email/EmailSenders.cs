@@ -1,3 +1,5 @@
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using BudgetTracker.Application.Abstractions;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -93,13 +95,24 @@ internal sealed partial class SmtpEmailSender(IOptions<EmailOptions> options, IL
         mime.Subject = message.Subject;
         mime.Body = new TextPart("plain") { Text = message.TextBody };
 
-        using var client = new SmtpClient();
+        using var client = new SmtpClient { ServerCertificateValidationCallback = AcceptCertificate };
         await client.ConnectAsync(settings.Smtp.Host, settings.Smtp.Port, SecureSocketOptions.StartTls, cancellationToken);
         await client.AuthenticateAsync(settings.Smtp.Username, settings.Smtp.Password.Replace(" ", string.Empty, StringComparison.Ordinal), cancellationToken);
         await client.SendAsync(mime, cancellationToken);
         await client.DisconnectAsync(quit: true, cancellationToken);
         LogSent(message.Subject);
     }
+
+    /// <summary>
+    /// Full certificate validation, except that a revocation status the OS could not determine is not fatal
+    /// (on macOS the Apple security framework often answers "unknown" for ordinary certificates such as Gmail's).
+    /// A certificate known to be revoked, an untrusted or expired chain, a name mismatch or a missing certificate still fails.
+    /// </summary>
+    internal static bool AcceptCertificate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors) =>
+        errors == SslPolicyErrors.None
+        || (errors == SslPolicyErrors.RemoteCertificateChainErrors
+            && chain is { ChainStatus.Length: > 0 }
+            && chain.ChainStatus.All(s => s.Status is X509ChainStatusFlags.NoError or X509ChainStatusFlags.RevocationStatusUnknown or X509ChainStatusFlags.OfflineRevocation));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Email \"{Subject}\" sent")]
     private partial void LogSent(string subject);

@@ -1,6 +1,6 @@
 # TODO
 
-Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented and tested** (186 unit, 192 integration tests green), including Google sign-in and email through Gmail SMTP.
+Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented and tested** (186 unit, 198 integration tests green), including Google sign-in and email through Gmail SMTP.
 
 ## Pick up here
 
