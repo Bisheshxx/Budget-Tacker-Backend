@@ -2,6 +2,8 @@
 services:
   db:
     image: postgres:17
+    # Hard memory cap for local dev; Postgres idles around 30 MB with the default 128 MB shared_buffers.
+    mem_limit: 512m
     environment:
       POSTGRES_DB: budgettracker
       POSTGRES_USER: budgettracker
