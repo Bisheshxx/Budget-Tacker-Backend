@@ -108,12 +108,13 @@ public sealed partial class RecurringReconcileWorker(
             }
         }
 
-        LogSweep(households.Count, posted, duplicates);
+        // A sweep that posts nothing is routine (it runs hourly): keep it out of the default logs.
+        LogSweep(posted > 0 ? LogLevel.Information : LogLevel.Debug, households.Count, posted, duplicates);
         return new ReconcileResponse(posted, duplicates);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Recurring sweep: {Households} households, posted {Posted}, already posted {Duplicates}.")]
-    private partial void LogSweep(int households, int posted, int duplicates);
+    [LoggerMessage(Message = "Recurring sweep: {Households} households, posted {Posted}, already posted {Duplicates}.")]
+    private partial void LogSweep(LogLevel level, int households, int posted, int duplicates);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Recurring reconcile failed for household {HouseholdId}; continuing the sweep.")]
     private partial void LogHouseholdFailed(Exception ex, Guid householdId);

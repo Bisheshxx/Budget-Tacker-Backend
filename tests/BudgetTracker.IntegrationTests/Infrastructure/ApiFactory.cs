@@ -32,6 +32,8 @@ public sealed class ApiFactory(
         builder.UseSetting("RateLimits:InvitesPerMinute", "100000");
         builder.UseSetting("RateLimits:PerUserPerMinute", "100000");
         builder.UseSetting("Recurring:WorkerEnabled", "false");
+        builder.UseSetting("LogFiles:Enabled", "false");
+        builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");
         foreach (var (key, value) in settings ?? new Dictionary<string, string>())
         {
             builder.UseSetting(key, value);

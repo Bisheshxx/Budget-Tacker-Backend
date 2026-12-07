@@ -11,6 +11,9 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Serilog: console plus rolling, size- and age-capped JSON files (LogFiles section).
+builder.Services.AddApiLogging();
+
 // Development needs no secret setup: without a configured key, tokens are signed with a per-process random key
 // (sessions end when the API restarts). Every other environment must configure Jwt:SigningKey.
 if (builder.Environment.IsDevelopment() && string.IsNullOrEmpty(builder.Configuration["Jwt:SigningKey"]))
@@ -85,6 +88,8 @@ builder.Services.AddApiOpenApi();
 
 var app = builder.Build();
 
+// Outermost, so it sees the final status (including 500s written by the exception handler).
+app.UseApiRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseCors();

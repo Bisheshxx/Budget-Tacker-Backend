@@ -136,6 +136,8 @@ tests/
     Contract/       OpenAPI snapshot, error-code registry
 ```
 
+- **Logging.** Serilog via `AddApiLogging` / `UseApiRequestLogging`. Levels in the `Serilog` section (Microsoft and System at Warning). Sinks: console text, and when `LogFiles:Enabled` rolling compact-JSON files (roll at midnight or at `FileSizeLimitMB`; delete beyond `RetainedDays` or `RetainedFileCount`, so disk use is capped). Both sinks sit behind `RepeatSuppressingSink`: at Warning and above, an event identical in source, template, exception type and level is written once per `LogRepeats:WindowSeconds` (60) and the rest are reported as one "repeated N more times" line. An empty recurring sweep logs at Debug. Request logs carry method, path, status, duration, trace id and `UserId`; health checks are logged at Verbose. Tests turn files off and raise the level to Warning.
+
 Rules: test first for domain logic and each endpoint's error codes; integration tests use a real Postgres, never the EF in-memory provider; the isolation coverage test makes a missing isolation test a build failure.
 
 ## 8. Build order

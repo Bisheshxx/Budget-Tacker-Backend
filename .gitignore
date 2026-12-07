@@ -8,3 +8,4 @@ TestResults/
 appsettings.*.local.json
 secrets.json
 .env
+logs/

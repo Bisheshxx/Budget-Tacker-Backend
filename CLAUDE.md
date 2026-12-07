@@ -25,6 +25,7 @@ First-party .NET backend for the Budget Tracker app. The frontend lives in the s
 - Money is integer cents. Dates are `DateOnly` / `YYYY-MM-DD`. Moments are UTC. "Today" comes from the Household's IANA zone via an injected `TimeProvider`, never the server clock or `DateTime.Now`.
 - **The actor always comes from the token** (`sub`). Ignore any user id in a request body; never define request types with a user id.
 - Errors are `application/problem+json` with a stable dotted `code`, mapped to the frontend's `DataError` codes (registry in `docs/endpoints.md` section 11).
+- Logging is Serilog (`Http/ApiLogging.cs`): readable console plus rolling JSON files under `logs/` (daily, 10 MB per file, kept 14 days and at most 31 files; `LogFiles` section). One request line per call with the path only, never the query string. Identical warnings/errors within 60 s are written once, then summarised with a count (`RepeatSuppressingSink`, `LogRepeats` section). Code logs through `ILogger<T>` with `[LoggerMessage]`, never the static `Log`.
 - Versioned under `/v1`, camelCase JSON, GUID ids, opaque cursor pagination, `Idempotency-Key` on create endpoints.
 - **Architecture: DDD + CQRS, .NET 10, four projects** (`Domain` <- `Application` <- `Infrastructure`, `Api` composes). Domain has no packages or references. Commands and queries go through the source-generated `Mediator`; every one returns `Result` / `Result<T>` (expected failures are returned, never thrown). Details in `docs/architecture.md`.
 
@@ -57,4 +58,4 @@ First-party .NET backend for the Budget Tracker app. The frontend lives in the s
 
 ## Status
 
-All phases (0 to 6) are implemented and green: 186 unit and 185 integration tests (2026-12-06). Every endpoint in `docs/endpoints.md` exists, including Google sign-in and Gmail delivery; both read their secrets from user-secrets (keys listed in `docs/TODO.md`). The `InitialSchema` migration is applied to the local dev database. Next steps are in `docs/TODO.md`.
+All phases (0 to 6) are implemented and green: 186 unit and 192 integration tests (2026-12-06). Every endpoint in `docs/endpoints.md` exists, including Google sign-in and Gmail delivery; both read their secrets from user-secrets (keys listed in `docs/TODO.md`). The `InitialSchema` migration is applied to the local dev database. Next steps are in `docs/TODO.md`.

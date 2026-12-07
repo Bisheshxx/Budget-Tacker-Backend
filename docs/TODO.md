@@ -1,6 +1,6 @@
 # TODO
 
-Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented and tested** (186 unit, 185 integration tests green), including Google sign-in and email through Gmail SMTP.
+Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented and tested** (186 unit, 192 integration tests green), including Google sign-in and email through Gmail SMTP.
 
 ## Pick up here
 
@@ -33,6 +33,7 @@ Development sends real email (`Email:Sender` = `smtp` in `appsettings.Developmen
 
 - [ ] Google: add the deployed callback `https://<api host>/v1/auth/google/callback` to the OAuth client, and publish the consent screen (Testing mode allows listed test users only).
 - [ ] Behind a reverse proxy, add `UseForwardedHeaders` so the Google `redirect_uri` uses the public scheme and host.
+- [ ] Logs: in a container, `logs/` disappears on redeploy. Either mount a volume there or set `LogFiles__Enabled=false` and rely on the host's console capture; pick a log backend (Seq, Grafana, Azure Monitor) with the host.
 - [ ] Environment: `Email__Sender=smtp` plus the email keys, `Authentication__Google__*`, `Jwt__SigningKey`, `App__FrontendBaseUrl`, `Cors__AllowedOrigins__0`, the connection string.
 
 ## Known limits and follow-ups
