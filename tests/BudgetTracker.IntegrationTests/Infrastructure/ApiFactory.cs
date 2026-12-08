@@ -15,6 +15,7 @@ public sealed class ApiFactory(
     Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
 {
     public const string AllowedOrigin = "http://localhost:3000";
+    public const string PublicBaseUrl = "http://localhost";
     public const string SigningKey = "integration-tests-only-signing-key-0123456789";
 
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 11, 17, 0, 0, 0, TimeSpan.Zero));
@@ -28,6 +29,7 @@ public sealed class ApiFactory(
         builder.UseSetting("Cors:AllowedOrigins:0", AllowedOrigin);
         builder.UseSetting("Jwt:SigningKey", SigningKey);
         builder.UseSetting("App:FrontendBaseUrl", AllowedOrigin);
+        builder.UseSetting("App:PublicBaseUrl", PublicBaseUrl);
         builder.UseSetting("RateLimits:AuthPerMinute", "100000");
         builder.UseSetting("RateLimits:InvitesPerMinute", "100000");
         builder.UseSetting("RateLimits:PerUserPerMinute", "100000");

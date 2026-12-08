@@ -35,19 +35,21 @@ internal sealed class TokenService(AppDbContext db, IOptions<JwtOptions> options
 {
     private static readonly JsonWebTokenHandler Handler = new();
 
-    public Task<AuthTokensResponse> IssueAsync(AuthUserResponse user, CancellationToken cancellationToken)
+    public Task<AuthTokensResponse> IssueAsync(AuthUserResponse user, TokenClient? client, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var refresh = NewRefreshToken(user.Id, Guid.CreateVersion7(), now, now.AddDays(options.Value.RefreshTokenDays));
-        return Task.FromResult(Tokens(user, refresh, now));
+        var refresh = NewRefreshToken(user.Id, Guid.CreateVersion7(), now, now.AddDays(options.Value.RefreshTokenDays), client);
+        return Task.FromResult(Tokens(user, refresh, now, client?.Audience));
     }
 
-    public async Task<Result<AuthTokensResponse>> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
+    public async Task<Result<AuthTokensResponse>> RefreshAsync(string refreshToken, string? clientId, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var hash = SecureTokens.Hash(refreshToken);
         var current = await db.RefreshTokens.AsNoTracking().FirstOrDefaultAsync(t => t.TokenHash == hash, cancellationToken);
-        if (current is null)
+
+        // Another client's token (or an app token at the OAuth endpoint, or the reverse) is simply unknown here.
+        if (current is null || !string.Equals(current.ClientId, clientId, StringComparison.Ordinal))
         {
             return AuthErrors.RefreshInvalid;
         }
@@ -83,8 +85,9 @@ internal sealed class TokenService(AppDbContext db, IOptions<JwtOptions> options
             return AuthErrors.RefreshInvalid;
         }
 
-        var next = NewRefreshToken(current.UserId, current.FamilyId, now, current.ExpiresAt, nextId);
-        return Tokens(user, next, now);
+        var client = current.ClientId is null ? null : new TokenClient(current.ClientId, current.Audience ?? options.Value.Audience);
+        var next = NewRefreshToken(current.UserId, current.FamilyId, now, current.ExpiresAt, client, nextId);
+        return Tokens(user, next, now, current.Audience);
     }
 
     public async Task RevokeFamilyAsync(string refreshToken, CancellationToken cancellationToken)
@@ -114,7 +117,7 @@ internal sealed class TokenService(AppDbContext db, IOptions<JwtOptions> options
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
 
     /// <summary>Adds the row to the unit of work (saved when the command succeeds) and returns the plain token.</summary>
-    private string NewRefreshToken(Guid userId, Guid familyId, DateTimeOffset now, DateTimeOffset expiresAt, Guid? id = null)
+    private string NewRefreshToken(Guid userId, Guid familyId, DateTimeOffset now, DateTimeOffset expiresAt, TokenClient? client, Guid? id = null)
     {
         var token = SecureTokens.New();
         db.RefreshTokens.Add(new RefreshToken
@@ -125,11 +128,14 @@ internal sealed class TokenService(AppDbContext db, IOptions<JwtOptions> options
             TokenHash = SecureTokens.Hash(token),
             CreatedAt = now,
             ExpiresAt = expiresAt,
+            ClientId = client?.ClientId,
+            Audience = client?.Audience,
         });
         return token;
     }
 
-    private AuthTokensResponse Tokens(AuthUserResponse user, string refreshToken, DateTimeOffset now)
+    /// <summary><paramref name="audience"/> null means the API audience.</summary>
+    private AuthTokensResponse Tokens(AuthUserResponse user, string refreshToken, DateTimeOffset now, string? audience)
     {
         var jwt = options.Value;
         var lifetime = TimeSpan.FromMinutes(jwt.AccessTokenMinutes);
@@ -146,7 +152,7 @@ internal sealed class TokenService(AppDbContext db, IOptions<JwtOptions> options
         var access = Handler.CreateToken(new SecurityTokenDescriptor
         {
             Issuer = jwt.Issuer,
-            Audience = jwt.Audience,
+            Audience = audience ?? jwt.Audience,
             Claims = claims,
             Subject = new ClaimsIdentity(),
             IssuedAt = now.UtcDateTime,

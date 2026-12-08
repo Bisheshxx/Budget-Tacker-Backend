@@ -69,17 +69,33 @@ public interface IExchangeCodeStore
     Guid? Redeem(string code);
 }
 
+/// <summary>
+/// The OAuth client a token family belongs to and the audience its access tokens carry (the MCP resource).
+/// Null for the app's own sign-ins, whose tokens carry the API audience.
+/// </summary>
+public sealed record TokenClient(string ClientId, string Audience);
+
 /// <summary>Access JWTs and rotating refresh tokens with reuse detection.</summary>
 public interface ITokenService
 {
-    /// <summary>Starts a new refresh-token family (a new sign-in).</summary>
-    Task<AuthTokensResponse> IssueAsync(AuthUserResponse user, CancellationToken cancellationToken);
+    /// <summary>Starts a new refresh-token family (a new sign-in to the app).</summary>
+    Task<AuthTokensResponse> IssueAsync(AuthUserResponse user, CancellationToken cancellationToken) =>
+        IssueAsync(user, client: null, cancellationToken);
+
+    /// <summary>Starts a new refresh-token family, for an OAuth client when <paramref name="client"/> is set.</summary>
+    Task<AuthTokensResponse> IssueAsync(AuthUserResponse user, TokenClient? client, CancellationToken cancellationToken);
+
+    /// <summary>Refreshes a token of the app's own sign-ins (never an OAuth client's).</summary>
+    Task<Result<AuthTokensResponse>> RefreshAsync(string refreshToken, CancellationToken cancellationToken) =>
+        RefreshAsync(refreshToken, clientId: null, cancellationToken);
 
     /// <summary>
-    /// Consumes a refresh token and returns a new pair. A token presented twice means it leaked: the whole family is
-    /// revoked (persisted even though this call fails) and the result is <c>auth.refresh-reuse-detected</c>.
+    /// Consumes a refresh token and returns a new pair with the same client and audience. The token must belong to
+    /// <paramref name="clientId"/> (null: the app's own sign-ins), otherwise <c>auth.refresh-invalid</c>. A token
+    /// presented twice means it leaked: the whole family is revoked (persisted even though this call fails) and the
+    /// result is <c>auth.refresh-reuse-detected</c>.
     /// </summary>
-    Task<Result<AuthTokensResponse>> RefreshAsync(string refreshToken, CancellationToken cancellationToken);
+    Task<Result<AuthTokensResponse>> RefreshAsync(string refreshToken, string? clientId, CancellationToken cancellationToken);
 
     /// <summary>Revokes the token's family. Unknown tokens are ignored.</summary>
     Task RevokeFamilyAsync(string refreshToken, CancellationToken cancellationToken);

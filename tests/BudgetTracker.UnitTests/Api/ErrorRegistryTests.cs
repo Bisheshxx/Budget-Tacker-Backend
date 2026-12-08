@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using BudgetTracker.Api.Http;
 using BudgetTracker.Application.Auth;
+using BudgetTracker.Application.OAuth;
 using BudgetTracker.Domain.Recurring;
 using BudgetTracker.Domain.SharedKernel;
 using Xunit;
@@ -28,6 +29,9 @@ public partial class ErrorRegistryTests
         AuthErrors.LockedOut(60),
         AuthErrors.WeakPassword(["Too short."]),
         RecurringErrors.Invalid("field", "Message."),
+        OAuthErrors.InvalidRequest("x"),
+        OAuthErrors.InvalidClientMetadata("x"),
+        OAuthErrors.InvalidRedirectUriMetadata("x"),
         Error.Malformed(ProblemCodes.Malformed, "x"),
         Error.Validation(ProblemCodes.ValidationFailed, "x"),
         Error.Unauthenticated(ProblemCodes.Unauthenticated, "x"),

@@ -1,6 +1,7 @@
 using BudgetTracker.Application.Abstractions;
 using BudgetTracker.Application.Abstractions.Persistence;
 using BudgetTracker.Application.Auth;
+using BudgetTracker.Application.OAuth;
 using BudgetTracker.Application.Recurring;
 using BudgetTracker.Domain.Categories;
 using BudgetTracker.Domain.Households;
@@ -10,6 +11,7 @@ using BudgetTracker.Domain.Transactions;
 using BudgetTracker.Infrastructure.Email;
 using BudgetTracker.Infrastructure.Idempotency;
 using BudgetTracker.Infrastructure.Identity;
+using BudgetTracker.Infrastructure.OAuth;
 using BudgetTracker.Infrastructure.Persistence;
 using BudgetTracker.Infrastructure.Realtime;
 using BudgetTracker.Infrastructure.Recurring;
@@ -114,5 +116,14 @@ public static class DependencyInjection
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddSingleton<IExchangeCodeStore, ExchangeCodeStore>();
+
+        // OAuth 2.1 authorization server for the MCP endpoint (docs/endpoints.md section 15).
+        services.AddOptions<PublicUrlOptions>()
+            .BindConfiguration(PublicUrlOptions.Section)
+            .Validate(o => Uri.TryCreate(o.PublicBaseUrl, UriKind.Absolute, out _), "App:PublicBaseUrl must be an absolute URL (the API's public origin).")
+            .ValidateOnStart();
+        services.AddSingleton<IOAuthServer, OAuthServer>();
+        services.AddScoped<IOAuthClientStore, OAuthClientStore>();
+        services.AddSingleton<IAuthorizationCodeStore, AuthorizationCodeStore>();
     }
 }

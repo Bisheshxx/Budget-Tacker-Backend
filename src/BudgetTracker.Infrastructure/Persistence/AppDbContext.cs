@@ -7,6 +7,7 @@ using BudgetTracker.Domain.SharedKernel;
 using BudgetTracker.Domain.Transactions;
 using BudgetTracker.Infrastructure.Identity;
 using BudgetTracker.Infrastructure.Idempotency;
+using BudgetTracker.Infrastructure.OAuth;
 using BudgetTracker.Infrastructure.Realtime;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
@@ -27,6 +28,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ChangeC
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+
+    public DbSet<OAuthClient> OAuthClients => Set<OAuthClient>();
 
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 

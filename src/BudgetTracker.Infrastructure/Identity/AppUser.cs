@@ -29,6 +29,12 @@ public sealed class RefreshToken
     public Guid? ReplacedById { get; set; }
 
     public DateTimeOffset? RevokedAt { get; set; }
+
+    /// <summary>The OAuth client this family was issued to; null for the app's own sign-ins.</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>The access-token audience for this family; null means the API audience.</summary>
+    public string? Audience { get; set; }
 }
 
 internal sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
@@ -42,6 +48,8 @@ internal sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refre
         builder.HasIndex(t => t.TokenHash).IsUnique();
         builder.HasIndex(t => t.FamilyId);
         builder.HasIndex(t => t.UserId);
+        builder.Property(t => t.ClientId).HasMaxLength(100);
+        builder.Property(t => t.Audience).HasMaxLength(2000);
         builder.HasOne<AppUser>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }

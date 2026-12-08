@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
+using BudgetTracker.Application.OAuth;
 using BudgetTracker.Domain.SharedKernel;
 using BudgetTracker.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
@@ -35,19 +37,23 @@ public sealed class RateLimitOptions
 
 public static class ApiSetup
 {
-    /// <summary>JWT bearer only. Validates issuer, audience, signature and lifetime against the injected clock.</summary>
+    /// <summary>
+    /// JWT bearer only. Validates issuer, audience, signature and lifetime against the injected clock. Two audiences
+    /// exist: the API's (the app's own sign-ins) and the MCP resource (OAuth clients such as Claude). The default
+    /// policy, which every controller uses, accepts only the API audience, so an OAuth token cannot call <c>/v1</c>.
+    /// </summary>
     public static IServiceCollection AddBearerAuthentication(this IServiceCollection services)
     {
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-            .Configure<IOptions<JwtOptions>, TimeProvider>((options, jwt, clock) =>
+            .Configure<IOptions<JwtOptions>, TimeProvider, IOAuthServer>((options, jwt, clock, oauth) =>
             {
                 // Keep "sub" as "sub": the actor is read from it.
                 options.MapInboundClaims = false;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidIssuer = jwt.Value.Issuer,
-                    ValidAudience = jwt.Value.Audience,
+                    ValidAudiences = [jwt.Value.Audience, oauth.McpResource],
                     IssuerSigningKey = jwt.Value.Key(),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     NameClaimType = JwtRegisteredClaimNames.Sub,
@@ -61,6 +67,11 @@ public static class ApiSetup
                 };
             });
         services.AddAuthorization();
+        services.AddOptions<AuthorizationOptions>().Configure<IOptions<JwtOptions>>((options, jwt) =>
+            options.DefaultPolicy = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .RequireClaim(JwtRegisteredClaimNames.Aud, jwt.Value.Audience)
+                .Build());
         return services;
     }
 
