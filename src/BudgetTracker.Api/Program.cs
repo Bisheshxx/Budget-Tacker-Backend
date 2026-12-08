@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using BudgetTracker.Api.Filters;
 using BudgetTracker.Api.Http;
+using BudgetTracker.Api.Mcp;
 using BudgetTracker.Application;
 using BudgetTracker.Application.Abstractions;
 using BudgetTracker.Domain.SharedKernel;
@@ -86,6 +87,9 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
 builder.Services.AddApiOpenApi();
 
+// MCP at /mcp: the same use cases and access rules as the REST API, for Claude (docs/endpoints.md, MCP section).
+builder.Services.AddBudgetMcp();
+
 var app = builder.Build();
 
 // Outermost, so it sees the final status (including 500s written by the exception handler).
@@ -98,6 +102,7 @@ app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapBudgetMcp();
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });

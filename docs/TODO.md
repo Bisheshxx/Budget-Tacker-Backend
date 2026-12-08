@@ -1,12 +1,20 @@
 # TODO
 
-Last updated 2026-12-06. **Every endpoint in `docs/endpoints.md` is implemented and tested** (186 unit, 198 integration tests green), including Google sign-in and email through Gmail SMTP.
+Last updated 2026-12-08. **Every endpoint in `docs/endpoints.md` is implemented and tested** (186 unit, 217 integration tests green), including Google sign-in, email through Gmail SMTP and the MCP endpoint for Claude (phase 1, section 14).
 
 ## Pick up here
 
 1. Run the API: `docker compose up -d db`, then `dotnet run --project src/BudgetTracker.Api --launch-profile http` (or restart `dotnet watch`). Scalar at http://localhost:5222/scalar. The `InitialSchema` migration is applied to the local dev database.
 2. Try Google sign-in in a browser: open `http://localhost:5222/v1/auth/google/start?redirectTo=http://localhost:3000/auth/callback`. It ends on the frontend URL with `?code=` (POST it to `/v1/auth/exchange` within 60 s). Only Google accounts listed as test users on the consent screen can sign in while it is in Testing.
 3. Frontend: the contract changes in `docs/endpoints.md` section 10 (items 1 to 12), then generate types from `/openapi/v1.json` and write the API data source.
+
+## MCP for Claude
+
+- [x] Phase 1: `/mcp` with `list_households`, `list_categories`, `create_transaction` (optional idempotency key as a tool argument). Try it from Claude Code: log in (`POST /v1/auth/login`), then `claude mcp add --transport http budget http://localhost:5222/mcp --header "Authorization: Bearer <accessToken>"` (the token lasts 15 minutes).
+- [ ] Phase 2: OAuth 2.1 (metadata, dynamic registration, authorize + PKCE, token, MCP audience) plus the frontend consent page `/oauth/consent` and an ADR in the frontend repo. Plan: `~/.claude/plans/ok-so-now-what-ticklish-dragonfly-*.md`.
+- [ ] If Claude creates duplicates in practice: a soft duplicate check (same household, amount, date and type within a few minutes returns "possible duplicate" unless `confirmDuplicate: true`).
+- [ ] Later: a report tool (weekly, monthly, yearly or custom range), probably built on `GetPeriodReport`.
+- [ ] Deploy: public HTTPS base URL, then add `https://<host>/mcp` as a custom connector on claude.ai.
 
 ## Local secrets
 
