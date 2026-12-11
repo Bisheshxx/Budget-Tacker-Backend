@@ -19,6 +19,7 @@ public class McpIsolationTests(IsolationWorld world) : IClassFixture<IsolationWo
     private static readonly IReadOnlyDictionary<string, Func<IsolationWorld, object>> Cases = new Dictionary<string, Func<IsolationWorld, object>>
     {
         ["list_categories"] = w => new { householdId = w.HouseholdId },
+        ["list_transactions"] = w => new { householdId = w.HouseholdId, startDate = "2026-01-01", endDate = "2026-12-31" },
         ["create_transaction"] = w => new
         {
             householdId = w.HouseholdId,

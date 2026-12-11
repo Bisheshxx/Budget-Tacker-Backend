@@ -35,7 +35,7 @@ public class McpTests(TestHost host)
 
         var tools = await mcp.ListToolsAsync(cancellationToken: Ct);
 
-        Assert.Equal(["create_transaction", "list_categories", "list_households"], tools.Select(t => t.Name).Order().ToArray());
+        Assert.Equal(["create_transaction", "list_categories", "list_households", "list_transactions"], tools.Select(t => t.Name).Order().ToArray());
         var create = tools.Single(t => t.Name == "create_transaction");
         var required = create.JsonSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.DoesNotContain("idempotencyKey", required);
@@ -188,6 +188,38 @@ public class McpTests(TestHost host)
         var result = await mcp.CallAsync("create_transaction", NewTransaction(user.PersonalHouseholdId, NewKey(), categoryId: categoryId));
 
         Assert.Equal("transaction.category-unavailable", result.ErrorCode());
+    }
+
+    [Fact]
+    public async Task Lists_the_transactions_of_the_given_days_inclusive()
+    {
+        var user = await CreateAsync(_api);
+        await using var mcp = await McpTestClient.ConnectAsync(user);
+        foreach (var date in new[] { "2026-11-16", "2026-11-17", "2026-11-18" })
+        {
+            (await mcp.CallAsync("create_transaction", new { householdId = user.PersonalHouseholdId, type = "expense", amountCents = 1250, transactionDate = date })).Ok();
+        }
+
+        var oneDay = (await mcp.CallAsync("list_transactions", new { householdId = user.PersonalHouseholdId, startDate = "2026-11-17", endDate = "2026-11-17" }))
+            .Ok().GetProperty("transactions");
+        var twoDays = (await mcp.CallAsync("list_transactions", new { householdId = user.PersonalHouseholdId, startDate = "2026-11-17", endDate = "2026-11-18" }))
+            .Ok().GetProperty("transactions");
+
+        var row = Assert.Single(oneDay.EnumerateArray());
+        Assert.Equal("2026-11-17", row.GetProperty("transactionDate").GetString());
+        Assert.Equal(1250, row.GetProperty("amountCents").GetInt32());
+        Assert.Equal(["2026-11-17", "2026-11-18"], twoDays.EnumerateArray().Select(t => t.GetProperty("transactionDate").GetString()).ToArray());
+    }
+
+    [Fact]
+    public async Task An_end_before_the_start_is_a_validation_error()
+    {
+        var user = await CreateAsync(_api);
+        await using var mcp = await McpTestClient.ConnectAsync(user);
+
+        var result = await mcp.CallAsync("list_transactions", new { householdId = user.PersonalHouseholdId, startDate = "2026-11-17", endDate = "2026-11-16" });
+
+        Assert.Equal("validation.failed", result.ErrorCode());
     }
 
     [Fact]
