@@ -53,7 +53,8 @@ public class ValidationBehaviorTests
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorType.Validation, result.Error.Type);
         Assert.Equal("validation.failed", result.Error.Code);
-        Assert.Equal("Name is required.", Assert.Single(result.Error.Errors![nameof(Rename.Name)]));
+        // Field names are camelCase, as they are on the wire.
+        Assert.Equal("Name is required.", Assert.Single(result.Error.Errors!["name"]));
     }
 
     [Fact]

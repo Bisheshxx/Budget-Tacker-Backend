@@ -1,67 +1,76 @@
 # TODO
 
-Last updated 2026-11-29. Phase 0 is done (37 unit, 22 integration tests at the time). Phase 1 is **started, not finished**: the household domain and its command handlers exist (117 unit tests in total), but there is no persistence, auth, or HTTP endpoint yet. The OpenAPI document still has `paths: {}`.
+Last updated 2026-12-09. **Every endpoint in `docs/endpoints.md` is implemented and tested** (212 unit, 243 integration tests green), including Google sign-in, email through Gmail SMTP, the MCP endpoint for Claude (section 14) and its OAuth server (section 15).
 
 ## Pick up here
 
-1. **Start Docker Desktop.** The local database is now on port **5433** (remapped 2026-11-29 because another container holds 5432; see `docker-compose.yml` and `src/BudgetTracker.Api/appsettings.Development.json`). Integration tests use Testcontainers and also need Docker.
-2. **Next slice (needs Docker):** `IReadDb`, `UnitOfWorkBehavior`, EF configurations + first migration (Identity, `user_profiles`, `households`, `household_members`, `household_invites`), the `IHouseholdRepository` implementation, a real `ICurrentUser`, then the `HouseholdsController` with its isolation tests.
-3. **Alternative (no Docker):** auth domain and handlers against fakes (register, token service, refresh rotation + reuse detection).
-4. To run the API: `docker compose up -d db`, then `dotnet run --project src/BudgetTracker.Api --launch-profile http`. Scalar is at http://localhost:5222/scalar (empty until a controller exists; `/health/*` is not in OpenAPI).
+1. Run the API: `docker compose up -d db`, then `dotnet run --project src/BudgetTracker.Api --launch-profile http` (or restart `dotnet watch`). Scalar at http://localhost:5222/scalar. The `InitialSchema`, `AddOAuth` and `AddGoals` migrations are applied to the local dev database.
+2. Try Google sign-in in a browser: open `http://localhost:5222/v1/auth/google/start?redirectTo=http://localhost:3000/auth/callback`. It ends on the frontend URL with `?code=` (POST it to `/v1/auth/exchange` within 60 s). Only Google accounts listed as test users on the consent screen can sign in while it is in Testing.
+3. Frontend: the contract changes in `docs/endpoints.md` section 10 (items 1 to 12), then generate types from `/openapi/v1.json` and write the API data source.
 
-## Phase 1: auth, profile, households (in progress)
+## Goals (designed 2026-12-12)
 
-Do the domain first, test first.
+- [x] API: `docs/endpoints.md` section 16 (domain `GoalWindow` + met rule, seven endpoints, `goalEmailsEnabled` on the profile, `GoalCongratulationWorker`, isolation cases). Decisions: frontend ADR 0015.
+- [x] Migration `AddGoals` applied to the local dev database (2026-12-12).
+- [ ] Frontend (other repo, when asked): `docs/frontend-goals.md`.
 
-Done (domain and handlers, unit-tested with fakes, no database):
+## MCP for Claude
 
-- [x] `Household` aggregate in Domain: members, invites, `HouseholdSettings`, `Permissions`; invariants (one active Admin, one active membership, Personal household rules, Admin leave transfers to earliest `joinedAt`, last member out). 2026-11-29.
-- [x] `HouseholdPolicy` permission matrix (role x toggles x authorship; auto-posted entries have no author, Q8). 2026-11-29.
-- [x] Ports: `IHouseholdRepository` (Domain), `ICurrentUser`, `IUnitOfWork` (Application; interfaces only, no implementations).
-- [x] Command handlers + validators: create household, update settings, remove member, transfer admin, leave. Tested with a fake repository.
+- [x] Phase 1: `/mcp` with `list_households`, `list_categories`, `create_transaction` (optional idempotency key as a tool argument). Try it from Claude Code: log in (`POST /v1/auth/login`), then `claude mcp add --transport http budget http://localhost:5222/mcp --header "Authorization: Bearer <accessToken>"` (the token lasts 15 minutes).
+- [x] Phase 2, API side: OAuth 2.1 (metadata, dynamic registration, authorize + PKCE, token, refresh, MCP audience). Migration `AddOAuth` (applied to the dev database on 2026-12-09).
+- [ ] Phase 2, frontend side (other repo, when asked): the `/oauth/consent` page (section 15) and an ADR ("MCP and OAuth for Claude"). Until it exists, the flow stops at the consent redirect; use a pasted token from Claude Code instead.
+- [ ] OAuth follow-ups: token revocation (RFC 7009) and a "connected apps" list so a user can disconnect Claude without a password reset; client ID metadata documents (URL client ids) if Claude moves to them; delete registered clients that never completed a sign-in.
+- [ ] If Claude creates duplicates in practice: a soft duplicate check (same household, amount, date and type within a few minutes returns "possible duplicate" unless `confirmDuplicate: true`).
+- [ ] Later: a report tool (weekly, monthly, yearly or custom range), probably built on `GetPeriodReport`.
+- [ ] Deploy: set `App__PublicBaseUrl` to the public https origin (it is the OAuth issuer and the token audience), then add `https://<host>/mcp` as a custom connector on claude.ai.
 
-Not done:
+## Local secrets
 
-- [ ] Ports still missing: `IReadDb` (adds the EF Core abstractions package to Application), `IEmailSender`, `ITokenService`.
-- [ ] Invite handlers: create, list pending, revoke, preview, accept (the aggregate methods exist; no handlers).
-- [ ] Household queries: list households, list people.
-- [ ] `UnitOfWorkBehavior` (commands only: transaction, commit, dispatch domain events).
-- [ ] First EF migration: Identity tables, `user_profiles`, `households`, `household_members`, `household_invites`, with the partial unique indexes. Add `dotnet ef` tooling if missing. Repository implementation and a real `ICurrentUser` (from `sub`).
-- [ ] Registration command: user + profile + Personal household + Admin membership in one transaction; sends the confirmation email.
-- [ ] Auth controllers: register, confirm-email, resend-confirmation, login, refresh (rotation + reuse detection), logout, session, forgot-password, reset-password.
-- [ ] Google sign-in: start, callback (transient correlation cookies only, scoped to `/v1/auth/google`), exchange.
-- [ ] JWT bearer wiring and a Bearer scheme in the OpenAPI document so Scalar shows an Authorize box.
-- [ ] Rate limiting on `/auth/*` (429 with `Retry-After`).
-- [ ] Profile controller (`GET`/`PATCH /v1/profile`, currency and Period day stored on the Personal household).
-- [ ] Households controller: list, create, settings, people, remove member, transfer admin, leave, invites (list, create, revoke, preview, accept).
-- [ ] Isolation test scaffold: the matrix test and the coverage test over `EndpointDataSource`.
-- [ ] Test: no response ever sets a session cookie.
-- [ ] Idempotency-Key action filter and its table (needed by the first create endpoint).
-- [ ] Docs: add `instance` (request path, no query string) to the error shape in `docs/endpoints.md` section 1 (implemented 2026-11-29 in `Program.cs`, not yet documented).
-## Later phases (from `docs/architecture.md`)
+Secrets live in user-secrets (`~/.microsoft/usersecrets/<UserSecretsId>/secrets.json`, outside the repo; the API project has a `UserSecretsId`). The Gmail and Google keys below are set on this machine (the JWT key is optional). Check with `dotnet user-secrets list --project src/BudgetTracker.Api` (prints values: run it yourself). Type the quotes as plain `"`: smart quotes from Notes or a web page end up inside the value. In production the same keys are environment variables, with `__` for `:` (e.g. `Email__Smtp__Password`).
 
-- [ ] Phase 2: categories.
-- [ ] Phase 3: transactions (cursor pagination, idempotency, `version` concurrency).
-- [ ] Phase 4: recurring (port `../Budget-tracker/tests/features/recurring/due.test.ts` first, then reconcile, hourly worker with advisory lock, undo, skip, delete).
-- [ ] Phase 5: reports (port `report-compute.util.ts`, reuse the frontend fixtures).
-- [ ] Phase 6: realtime over SSE with the bearer token (fetch streaming).
+```
+# Gmail (account with 2-Step Verification; app password from https://myaccount.google.com/apppasswords)
+dotnet user-secrets set "Email:Smtp:Username" "<gmail address>"        --project src/BudgetTracker.Api
+dotnet user-secrets set "Email:Smtp:Password" "<16-char app password>" --project src/BudgetTracker.Api
+dotnet user-secrets set "Email:FromAddress"   "<gmail address>"        --project src/BudgetTracker.Api
+dotnet user-secrets set "Email:FromName"      "Budget Tracker"         --project src/BudgetTracker.Api
 
-## Open or pending decisions
+# Google sign-in (OAuth client, Web application, redirect URI http://localhost:5222/v1/auth/google/callback)
+dotnet user-secrets set "Authentication:Google:ClientId"     "<client id>"     --project src/BudgetTracker.Api
+dotnet user-secrets set "Authentication:Google:ClientSecret" "<client secret>" --project src/BudgetTracker.Api
 
-- [ ] **Q13:** email provider, sender domain and frontend base URL for confirm and reset links. Does not block phase 1 (log and in-memory senders).
+# Optional: keep sign-ins across API restarts (otherwise a random key per run)
+dotnet user-secrets set "Jwt:SigningKey" "<any random string, 32+ characters>" --project src/BudgetTracker.Api
+```
+
+Development sends real email (`Email:Sender` = `smtp` in `appsettings.Development.json`); set it to `file` to write `.txt` files instead.
+
+## Before production
+
+- [ ] Google: add the deployed callback `https://<api host>/v1/auth/google/callback` to the OAuth client, and publish the consent screen (Testing mode allows listed test users only).
+- [ ] Behind a reverse proxy, add `UseForwardedHeaders` so the Google `redirect_uri` uses the public scheme and host.
+- [ ] Logs: in a container, `logs/` disappears on redeploy. Either mount a volume there or set `LogFiles__Enabled=false` and rely on the host's console capture; pick a log backend (Seq, Grafana, Azure Monitor) with the host.
+- [ ] Environment: `Email__Sender=smtp` plus the email keys, `Authentication__Google__*`, `Jwt__SigningKey`, `App__FrontendBaseUrl`, `App__PublicBaseUrl`, `Cors__AllowedOrigins__0`, the connection string.
+
+## Known limits and follow-ups
+
+- [ ] Realtime: membership is checked when a stream opens, not continuously; a removed member keeps receiving hints (no data) until they reconnect. Consider closing streams on membership change or token expiry.
+- [ ] Realtime feed and Google exchange codes are in-process: fine for one instance (the hosting decision); several instances need Postgres `LISTEN/NOTIFY` behind `IHouseholdChangeFeed` and a shared store behind `IExchangeCodeStore`.
+- [ ] Identity checks emailed-token expiry against the real clock (it ignores `TimeProvider`), so token-expiry tests assert the configured lifespans instead of moving a fake clock.
+- [ ] The idempotency table (`idempotency_keys`) has no cleanup job yet; a key older than 24 h is ignored and replaced only when the same user reuses it, so unused rows accumulate.
+- [ ] Scalar: using 2.21.0; decide whether to move to 3.0.0.
+
+## Open decisions
+
 - [ ] **Q1:** hosting (the host must keep one instance always running).
 - [ ] **Q2:** managed Postgres, chosen with the host.
-- [ ] Scalar: using 2.21.0; decide whether to move to 3.0.0.
-- [ ] Optional: `git init` and a remote for `Budget-tracker-api` (it is not a git repository yet).
 
-## Frontend repo follow-ups (nothing touched yet; do only when asked)
+## Frontend repo follow-ups (do only when asked)
 
-- [ ] Write the new ADR ("first-party .NET backend with ASP.NET Core Identity") and update ADR 0012's Status, as the handoff asks (the database decision is now made: local now, managed later).
-- [ ] Port changes listed in `docs/endpoints.md` section 10: drop caller-supplied `userId`, opaque cursors with `{ items, nextCursor }`, `version` on `TransactionUpdate`, drop `createForRecurringOccurrence` and `recordConfirmed`, split `recordSkipped` into undo and skip-upcoming, new auth methods and screens for email confirm and password reset, hide Undo for Contributors without the delete toggle.
-- [ ] Pick the OpenAPI to TypeScript generator (`openapi-typescript`), add a contract test in CI, then write `createApiDataSource()`.
+- [ ] Write the new ADR ("first-party .NET backend with ASP.NET Core Identity") and update ADR 0012's Status, as the handoff asks.
+- [ ] Port changes in `docs/endpoints.md` section 10.
+- [ ] OpenAPI to TypeScript (`openapi-typescript`), a contract test in CI, then `createApiDataSource()`.
 
 ## Housekeeping
 
-- [x] No API server is left running (stopped 2026-11-29).
-- [ ] Docker was not running on 2026-11-29, so the 22 integration tests failed to start (Testcontainers). Run `dotnet test` with Docker up to confirm they are green, including the new `instance` assertion in `ControllerTests`.
-- [ ] `docs/open-questions.md` still contains the original question list below the answered table; trim it once Q13 is settled.
+- [ ] `docs/open-questions.md` still contains the original question list below the answered table; Q13 is settled, so it can be trimmed.

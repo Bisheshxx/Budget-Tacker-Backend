@@ -21,3 +21,7 @@ trim_trailing_whitespace = false
 # Readable sentence-style test names
 [tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none
+
+# EF Core migrations are generated: analyzers skip them.
+[**/Migrations/*.cs]
+generated_code = true

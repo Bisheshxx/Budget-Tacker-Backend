@@ -19,6 +19,8 @@
 
 ## Still open
 
+**Q13 provider chosen (2026-12-06): Gmail SMTP** (`smtp.gmail.com:587`, STARTTLS, app password, MailKit), behind `IEmailSender`. **Wired 2026-12-06** (`SmtpEmailSender`, Development uses it). Still needed for production: the production frontend base URL and the same settings as environment variables.
+
 **Q13. Email provider and sender (new, caused by Q3 and Q4).** Confirmation and reset need real email delivery, and you have no host yet.
 Recommendation: build against `IEmailSender` with a log sender for development and an in-memory one for tests, and pick the provider (Resend, Postmark, SES, or SMTP) when you pick the host. Needs from you before real delivery: the provider, a sender domain you control, and the frontend base URL for the email links. Until then email flows are fully testable but nothing is delivered. Say if you want a provider chosen now.
 

@@ -8,6 +8,8 @@
     </PackageReference>
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <!-- Queries project from IReadDb (IQueryable + async LINQ). No provider: Npgsql stays in Infrastructure. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
   </ItemGroup>
 
   <ItemGroup>

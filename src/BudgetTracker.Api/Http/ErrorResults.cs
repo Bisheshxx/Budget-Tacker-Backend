@@ -44,6 +44,11 @@ public static class ErrorResults
             problem.Extensions["errors"] = error.Errors;
         }
 
+        if (error.RetryAfterSeconds is { } retryAfter)
+        {
+            httpContext.Response.Headers.RetryAfter = retryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         var result = new ObjectResult(problem) { StatusCode = status };
         result.ContentTypes.Add("application/problem+json");
         return result;

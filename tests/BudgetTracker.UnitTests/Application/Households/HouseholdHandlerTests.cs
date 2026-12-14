@@ -31,6 +31,15 @@ public class HouseholdHandlerTests
         public Task<Household?> GetAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(Store.GetValueOrDefault(id));
 
+        public Task<Household?> GetPersonalAsync(Guid ownerId, CancellationToken cancellationToken) =>
+            Task.FromResult(Store.Values.FirstOrDefault(h => h.PersonalOwnerId == ownerId));
+
+        public Task<Household?> GetByInviteIdAsync(Guid inviteId, CancellationToken cancellationToken) =>
+            Task.FromResult(Store.Values.FirstOrDefault(h => h.Invites.Any(i => i.Id == inviteId)));
+
+        public Task<Household?> GetByInviteTokenHashAsync(string tokenHash, CancellationToken cancellationToken) =>
+            Task.FromResult(Store.Values.FirstOrDefault(h => h.Invites.Any(i => i.TokenHash == tokenHash)));
+
         public void Add(Household household) => Store[household.Id] = household;
 
         public void Remove(Household household) => Store.Remove(household.Id);

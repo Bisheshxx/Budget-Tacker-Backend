@@ -55,7 +55,7 @@ public sealed class Household : AggregateRoot<Guid>
         }
 
         var household = new Household(id, settings, personalOwnerId, now);
-        household._members.Add(new HouseholdMember(admin, HouseholdRole.Admin, now));
+        household._members.Add(new HouseholdMember(id, admin, HouseholdRole.Admin, now));
         return household;
     }
 
@@ -99,7 +99,7 @@ public sealed class Household : AggregateRoot<Guid>
             return Result.Failure(HouseholdErrors.AlreadyMember);
         }
 
-        _members.Add(new HouseholdMember(profileId, HouseholdRole.Contributor, now));
+        _members.Add(new HouseholdMember(Id, profileId, HouseholdRole.Contributor, now));
         return Result.Success();
     }
 
@@ -203,7 +203,7 @@ public sealed class Household : AggregateRoot<Guid>
             return HouseholdErrors.InviteNotAllowed;
         }
 
-        var invite = new HouseholdInvite(tokenHash, actor, now);
+        var invite = new HouseholdInvite(Id, tokenHash, actor, now);
         _invites.Add(invite);
         return invite;
     }

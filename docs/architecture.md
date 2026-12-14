@@ -32,7 +32,8 @@ Feature folders are kept **inside** each layer, so navigating by use case still 
 | `Transaction` | amount, type, date, note, `createdBy`, `version` | Amount > 0; never moves between households; note defaults to the template's name when posted by a template; version increments on edit |
 | `RecurringTransaction` | template, `MonthlyRule` value object | Category required; `monthlyRule` iff monthly; nth-weekday `firstDueDate` derived, never trusted; deactivate-not-delete |
 | `RecurringOccurrence` | template id, date, status, transaction id | Unique `(templateId, date)`. Its own aggregate (not a child list on the template) because the set is unbounded |
-| `UserProfile` | display name, avatar, onboarding, deprecated target | id equals the user id (Q6) |
+| `UserProfile` | display name, avatar, onboarding, deprecated target, goal-email opt-in | id equals the user id (Q6) |
+| `Goal` | cadence, window (fixed at creation), limit, Reward, celebrated / notified stamps | User-scoped (not household); one per `(user, cadence, windowStart)`; `0 <= reward < limit`; met is computed, never stored (ADR 0015 in the frontend repo) |
 
 `AppUser` (ASP.NET Identity) is an **infrastructure** type; the domain never sees it. Registration is an application command that coordinates Identity and the aggregates in one transaction.
 
@@ -62,26 +63,30 @@ Budget-tracker-api/
   docker-compose.yml   .editorconfig   .github/workflows/ci.yml   CLAUDE.md   docs/
   src/
     BudgetTracker.Domain/
-      SharedKernel/        Entity, AggregateRoot, IDomainEvent, Result, Error, ErrorType        (built)
+      SharedKernel/        Entity, AggregateRoot, IDomainEvent, Result, Error, ErrorType, HouseholdCalendar
       Households/          Household, HouseholdMember, HouseholdInvite, Permissions, HouseholdSettings, HouseholdPolicy, IHouseholdRepository, events
-      Categories/  Transactions/  Recurring/ (RecurrenceCalculator, DueCalculator, MonthlyRule)  Profiles/
+      Categories/  Transactions/  Recurring/ (RecurrenceCalculator, DueCalculator, MonthlyRule)  Profiles/  Reports/ (ReportMath)
     BudgetTracker.Application/
-      Abstractions/        Behaviors/ (ValidationBehavior built; UnitOfWorkBehavior), Persistence/ (IUnitOfWork, IReadDb), ICurrentUser, IEmailSender, ITokenService
-      Auth/  Profile/  Households/  Categories/  Transactions/  Recurring/  Reports/
-        <UseCase>/         Command|Query, Handler, Validator, Response   (one folder per use case)
-      DependencyInjection.cs                                                                     (built)
+      Abstractions/        Behaviors/ (Validation, UnitOfWork), Persistence/ (IUnitOfWork, IReadDb, ConstraintErrors), Authorization/ (HouseholdAccess),
+                           Events/ (domain event dispatch), ICurrentUser, Ports (IEmailSender, IHouseholdChangeFeed), Paging, SecureTokens
+      Auth/  Profile/  Households/ (+ Invites/)  Categories/  Transactions/  Recurring/  Reports/  Realtime/
+        <UseCase>/         <UseCase>Command|Query.cs, <UseCase>Validator.cs, <UseCase>Handler.cs  (one folder per use case,
+                           one type per file, namespace = folder, e.g. Transactions/CreateTransaction/)
+        *.cs               shared types of the feature at its root: responses, errors, validation and access helpers
+      DependencyInjection.cs
     BudgetTracker.Infrastructure/
-      Persistence/         AppDbContext (built, empty), Configurations/, Migrations/, Repositories/, ReadDb
-      Identity/  Tokens/ (JWT, refresh rotation + reuse detection)  Email/  Idempotency/  BackgroundJobs/ (RecurringReconcileWorker)
-      DependencyInjection.cs                                                                     (built)
+      Persistence/         AppDbContext (IUnitOfWork + IReadDb), Configurations/, Migrations/, Repositories.cs, DesignTimeDbContextFactory
+      Identity/ (Identity, JWT, refresh rotation + reuse detection)  Email/ (file sender)  Idempotency/  Realtime/ (in-process change feed)
+      Recurring/           OccurrencePoster (the two raw ON CONFLICT writes), RecurringReconcileWorker (hourly BackgroundService)
+      DependencyInjection.cs
     BudgetTracker.Api/
-      Program.cs                                                                                 (built)
-      Http/                ProblemCodes, DataErrorMap, ErrorResults, ApiExceptionHandler          (built)
-      Controllers/         ApiControllerBase (built) + one controller per port: Auth, Profile, Households, Categories, Transactions, Recurring, Reports
-      Filters/             IdempotencyFilter, rate limits (action filters)
+      Program.cs
+      Http/                ProblemCodes, DataErrorMap, ErrorResults, ApiExceptionHandler, ApiSetup (bearer, rate limits, OpenAPI), CurrentUser
+      Controllers/         ApiControllerBase + Auth, Profile, Households (+ Invites), Categories, Transactions, Recurring, Reports, Events (SSE)
+      Filters/             HouseholdMemberFilter (global, every {householdId} route), Idempotent (resource filter)
   tests/
-    BudgetTracker.UnitTests/           Domain/  Application/  Api/  Architecture/
-    BudgetTracker.IntegrationTests/    Infrastructure/ (TestHost, ApiFactory)  Platform/  Features/  Isolation/  Recurring/  Auth/  Contract/
+    BudgetTracker.UnitTests/           Domain/  Application/  Api/ (incl. ErrorRegistryTests)  Architecture/
+    BudgetTracker.IntegrationTests/    Infrastructure/ (TestHost, ApiFactory, TestUsers)  Platform/  Features/  Isolation/  Auth/
 ```
 
 ## 5. Stack
@@ -104,9 +109,10 @@ Budget-tracker-api/
 
 - **Actor and authorization.** `ICurrentUser` (Application port, implemented in the Api from the JWT `sub`) is the only way to get a user id. Request/command types never carry one (an architecture test forbids properties named `UserId`/`ProfileId`/`CreatedBy` on commands). A handler resolves the actor's membership, calls `HouseholdPolicy`, and returns `Error.Forbidden` / `Error.NotFound`. Non-members: 403 on household routes, 404 on row routes (endpoints.md).
 - **No global EF query filters for tenancy**: they behave like RLS but silently break the worker and migrations. Every query is explicitly scoped by `householdId`; the isolation tests are the safety net.
-- **Tokens.** Access JWT 15 min (`sub`, `email`, `jti`). Refresh: 256-bit random, stored as SHA-256 with `family_id`, `expires_at`, absolute cap, `replaced_by`, `revoked_at`; reuse revokes the family. Google callback exchanges a one-time code (hashed, 60 s) for tokens.
+- **Tokens.** Access JWT 15 min (`sub`, `email`, `jti`). Refresh: 256-bit random, stored as SHA-256 with `family_id`, `expires_at`, absolute cap, `replaced_by`, `revoked_at`; reuse revokes the family. Google sign-in: the Google handler (code + PKCE) hands its ticket to `ExternalSignInCommand`, never to a cookie; the callback redirects with a one-time code (in memory, hashed, 60 s, single use) that `POST /v1/auth/exchange` trades for tokens. Redirect targets are checked against `RedirectAllowList`.
 - **Concurrency.** `transactions.version` is an EF concurrency token; the client's `version` is compared explicitly; mismatch is 409 `transaction.stale-version`.
-- **Recurring.** `ReconcileHouseholdAsync(householdId, today)` posts each Due occurrence in its own transaction using raw `INSERT ... ON CONFLICT DO NOTHING RETURNING` then a `SELECT` of the winner. The worker computes `today` per household from its IANA zone via `TimeProvider`, holds `pg_try_advisory_lock`, isolates failures per household, logs counts, acts as a system actor (`createdBy = null`). Create/update call the same command inline.
+- **Recurring.** `IRecurringReconciler.ReconcileHouseholdAsync(householdId)` computes "today" from the household's IANA zone via `TimeProvider`, runs the Due math with unbounded catch-up, and hands each Due occurrence to `IOccurrencePoster`, which posts it in its own transaction: raw `INSERT ... ON CONFLICT DO NOTHING RETURNING` for the transaction (else `SELECT` the winner), then the same for the confirmed occurrence; if the occurrence already exists for another transaction (skipped or undone meanwhile) it rolls back. The worker sweeps hourly under `pg_try_advisory_lock`, a fresh DI scope per household (failures isolated and logged), as the system (`createdBy = null`). Template create/update raise `RecurringScheduleChanged`; its consumer reconciles that household right after the commit. Undo, skip and delete are ordinary EF commands in one transaction.
+- **Realtime.** `AppDbContext` records which households a save touched (`ChangeCollector`) and publishes `HouseholdChanged` hints to the in-process `IHouseholdChangeFeed` only after the commit; the reconciler publishes its own. The Events controller streams them as SSE (`ready`, `household.changed`, `heartbeat`).
 - **Registration.** One transaction creates `AspNetUsers`, the `UserProfile`, the Personal `Household` and its Admin membership.
 - **Data conventions.** `DateOnly` to `date`; moments are `timestamptz` (UTC); enums as `text` with check constraints; money `integer`. Unique and partial-unique indexes carry the invariants.
 - **Config and secrets.** Options pattern with `ValidateOnStart`; user-secrets locally, environment variables in deployment.
@@ -119,7 +125,7 @@ tests/
   BudgetTracker.UnitTests/                   # no I/O, seconds
     Domain/         Result, AggregateRoot (built); Household invariants, HouseholdPolicy matrix, RecurrenceCalculator, DueCalculator (port of due.test.ts case for case)
     Application/    ValidationBehavior (built); handlers with fake repositories where a DB adds nothing; ReportMath (frontend fixtures)
-    Api/            DataErrorMap, ErrorResults (built)
+    Api/            DataErrorMap, ErrorResults, ErrorRegistryTests (every error code is in endpoints.md section 11 under its status)
     Architecture/   every command/query returns Result; commands carry no user id; handlers sealed
   BudgetTracker.IntegrationTests/            # real Postgres via Testcontainers
     Infrastructure/ TestHost (one container per run), ApiFactory (FakeTimeProvider, test config)     (built)
@@ -131,14 +137,18 @@ tests/
     Contract/       OpenAPI snapshot, error-code registry
 ```
 
+- **Logging.** Serilog via `AddApiLogging` / `UseApiRequestLogging`. Levels in the `Serilog` section (Microsoft and System at Warning). Sinks: console text, and when `LogFiles:Enabled` rolling compact-JSON files (roll at midnight or at `FileSizeLimitMB`; delete beyond `RetainedDays` or `RetainedFileCount`, so disk use is capped). Both sinks sit behind `RepeatSuppressingSink`: at Warning and above, an event identical in source, template, exception type and level is written once per `LogRepeats:WindowSeconds` (60) and the rest are reported as one "repeated N more times" line. An empty recurring sweep logs at Debug. Request logs carry method, path, status, duration, trace id and `UserId`; health checks are logged at Verbose. Tests turn files off and raise the level to Warning.
+
 Rules: test first for domain logic and each endpoint's error codes; integration tests use a real Postgres, never the EF in-memory provider; the isolation coverage test makes a missing isolation test a build failure.
 
 ## 8. Build order
 
-0. **Skeleton (done):** solution, four projects, Result/Error/Entity kernel, mediator + validation behavior, problem+json, CORS, health, OpenAPI, Testcontainers fixture, CI. 35 unit and 7 integration tests green. Not yet done from the original phase 0 list: the first EF migration (there are no entities to migrate), and `UnitOfWorkBehavior` (arrives with the first writes).
-1. Auth + profile + households (Identity, tokens, Google, email flows, `Household` aggregate and policy, isolation matrix scaffold).
-2. Categories.
-3. Transactions (pagination, idempotency, concurrency).
-4. Recurring (domain calculators first, then reconcile, worker, undo/skip/delete).
-5. Reports.
-6. Realtime (SSE over fetch with the bearer token).
+All phases were done on 2026-12-06, including Google sign-in and Gmail delivery (186 unit, 185 integration tests green).
+
+0. **Skeleton (done).**
+1. **Auth + profile + households (done).**
+2. **Categories (done).**
+3. **Transactions (done):** pagination, idempotency, concurrency.
+4. **Recurring (done):** calculators, reconcile, worker, undo/skip/delete.
+5. **Reports (done).**
+6. **Realtime (done):** SSE over fetch with the bearer token.

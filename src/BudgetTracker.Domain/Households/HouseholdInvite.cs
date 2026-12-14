@@ -11,14 +11,17 @@ public sealed class HouseholdInvite : Entity<Guid>
     {
     }
 
-    internal HouseholdInvite(string tokenHash, Guid createdBy, DateTimeOffset now)
+    internal HouseholdInvite(Guid householdId, string tokenHash, Guid createdBy, DateTimeOffset now)
         : base(Guid.CreateVersion7())
     {
+        HouseholdId = householdId;
         TokenHash = tokenHash;
         CreatedBy = createdBy;
         CreatedAt = now;
         ExpiresAt = now + Lifetime;
     }
+
+    public Guid HouseholdId { get; private set; }
 
     public string TokenHash { get; private set; } = string.Empty;
 

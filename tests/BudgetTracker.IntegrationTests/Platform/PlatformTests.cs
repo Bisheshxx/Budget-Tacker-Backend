@@ -82,6 +82,24 @@ public class PlatformTests(TestHost host)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var doc = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Assert.True(doc.TryGetProperty("openapi", out _));
+
+        // The frontend generates its types from this document: every API route is in it, with bearer auth.
+        var paths = doc.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToHashSet();
+        foreach (var path in new[]
+        {
+            "/v1/auth/login", "/v1/profile", "/v1/households/{householdId}/people", "/v1/invites/accept",
+            "/v1/households/{householdId}/categories/page", "/v1/transactions/{transactionId}",
+            "/v1/recurring/occurrences/{occurrenceId}/undo", "/v1/households/{householdId}/reports/period",
+            "/v1/households/{householdId}/events",
+        })
+        {
+            Assert.Contains(path, paths);
+        }
+
+        Assert.True(doc.GetProperty("components").GetProperty("securitySchemes").TryGetProperty("Bearer", out _));
+        var schemas = doc.GetProperty("components").GetProperty("schemas");
+        Assert.True(schemas.TryGetProperty("MonthlyRuleDto", out var rule), "The monthly rule union should be a named schema.");
+        Assert.Contains("nth-weekday", rule.GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]

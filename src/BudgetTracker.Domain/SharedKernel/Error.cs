@@ -10,6 +10,9 @@ public sealed record Error(
     ErrorType Type,
     IReadOnlyDictionary<string, string[]>? Errors = null)
 {
+    /// <summary>For rate limits and lockouts: how long the caller should wait (sent as <c>Retry-After</c>).</summary>
+    public int? RetryAfterSeconds { get; init; }
+
     public static Error Validation(string code, string detail, IReadOnlyDictionary<string, string[]>? errors = null) =>
         new(code, detail, ErrorType.Validation, errors);
 
