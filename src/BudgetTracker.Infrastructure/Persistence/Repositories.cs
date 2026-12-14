@@ -1,4 +1,5 @@
 using BudgetTracker.Domain.Categories;
+using BudgetTracker.Domain.Goals;
 using BudgetTracker.Domain.Households;
 using BudgetTracker.Domain.Profiles;
 using BudgetTracker.Domain.Recurring;
@@ -91,4 +92,20 @@ internal sealed class RecurringOccurrenceRepository(AppDbContext db) : IRecurrin
         db.Set<RecurringOccurrence>().FirstOrDefaultAsync(o => o.TransactionId == transactionId, cancellationToken);
 
     public void Add(RecurringOccurrence occurrence) => db.Set<RecurringOccurrence>().Add(occurrence);
+}
+
+internal sealed class GoalRepository(AppDbContext db) : IGoalRepository
+{
+    public Task<Goal?> GetOwnedAsync(Guid id, Guid userId, CancellationToken cancellationToken) =>
+        db.Set<Goal>().FirstOrDefaultAsync(g => g.Id == id && g.UserId == userId, cancellationToken);
+
+    public async Task<IReadOnlyList<Goal>> ListOwnedAsync(IReadOnlyCollection<Guid> ids, Guid userId, CancellationToken cancellationToken) =>
+        await db.Set<Goal>().Where(g => ids.Contains(g.Id) && g.UserId == userId).ToListAsync(cancellationToken);
+
+    public Task<bool> ExistsAsync(Guid userId, GoalCadence cadence, DateOnly windowStart, CancellationToken cancellationToken) =>
+        db.Set<Goal>().AnyAsync(g => g.UserId == userId && g.Cadence == cadence && g.WindowStart == windowStart, cancellationToken);
+
+    public void Add(Goal goal) => db.Set<Goal>().Add(goal);
+
+    public void Remove(Goal goal) => db.Set<Goal>().Remove(goal);
 }

@@ -52,6 +52,29 @@ public class ProfileTests(TestHost host)
         Assert.Equal(10, personal.GetProperty("periodStartDay").GetInt32());
     }
 
+    [Fact]
+    public async Task Goal_emails_are_off_by_default_and_optional_on_patch()
+    {
+        var user = await CreateAsync(_api);
+        var profile = await user.Client.GetFromJsonAsync<JsonElement>("/v1/profile", Ct);
+        Assert.False(profile.GetProperty("goalEmailsEnabled").GetBoolean());
+
+        var on = await (await user.Client.PatchAsJsonAsync("/v1/profile", new
+        {
+            displayName = "Sam",
+            currency = "NZD",
+            budgetPeriodStartDay = 1,
+            monthlyBudgetTargetCents = 0,
+            onboardingCompletedAt = (DateTimeOffset?)null,
+            goalEmailsEnabled = true,
+        }, Ct)).JsonAsync();
+        Assert.True(on.GetProperty("goalEmailsEnabled").GetBoolean());
+
+        // A client that doesn't send the field leaves it as it is.
+        var kept = await (await user.Client.PatchAsJsonAsync("/v1/profile", Update(null), Ct)).JsonAsync();
+        Assert.True(kept.GetProperty("goalEmailsEnabled").GetBoolean());
+    }
+
     [Theory]
     [InlineData("NZDX", 1)]
     [InlineData("NZD", 29)]

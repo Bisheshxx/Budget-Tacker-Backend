@@ -150,6 +150,85 @@ namespace BudgetTracker.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BudgetTracker.Domain.Goals.Goal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Cadence")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("cadence");
+
+                    b.Property<DateTimeOffset?>("CelebratedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("celebrated_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("LimitCents")
+                        .HasColumnType("integer")
+                        .HasColumnName("limit_cents");
+
+                    b.Property<DateTimeOffset?>("NotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notified_at");
+
+                    b.Property<int>("RewardCents")
+                        .HasColumnType("integer")
+                        .HasColumnName("reward_cents");
+
+                    b.Property<string>("RewardName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("reward_name");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateOnly>("WindowEnd")
+                        .HasColumnType("date")
+                        .HasColumnName("window_end");
+
+                    b.Property<DateOnly>("WindowStart")
+                        .HasColumnType("date")
+                        .HasColumnName("window_start");
+
+                    b.HasKey("Id")
+                        .HasName("pk_goals");
+
+                    b.HasIndex("WindowEnd")
+                        .HasDatabaseName("ix_goals_window_end")
+                        .HasFilter("notified_at IS NULL");
+
+                    b.HasIndex("UserId", "Cadence", "WindowStart")
+                        .IsUnique()
+                        .HasDatabaseName("goals_user_cadence_window_key");
+
+                    b.HasIndex("UserId", "WindowStart", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("ix_goals_user_id_window_start_id");
+
+                    b.ToTable("goals", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_goals_amounts", "limit_cents > 0 AND reward_cents >= 0 AND reward_cents < limit_cents");
+
+                            t.HasCheckConstraint("ck_goals_cadence", "cadence IN ('monthly', 'half-yearly', 'yearly')");
+
+                            t.HasCheckConstraint("ck_goals_window", "window_end > window_start");
+                        });
+                });
+
             modelBuilder.Entity("BudgetTracker.Domain.Households.Household", b =>
                 {
                     b.Property<Guid>("Id")
@@ -353,6 +432,12 @@ namespace BudgetTracker.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("email");
+
+                    b.Property<bool>("GoalEmailsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("goal_emails_enabled");
 
                     b.Property<int>("MonthlyBudgetTargetCents")
                         .HasColumnType("integer")
@@ -1006,6 +1091,16 @@ namespace BudgetTracker.Infrastructure.Persistence.Migrations
                         .HasForeignKey("HouseholdId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_categories_household_household_id");
+                });
+
+            modelBuilder.Entity("BudgetTracker.Domain.Goals.Goal", b =>
+                {
+                    b.HasOne("BudgetTracker.Domain.Profiles.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_goals_user_profile_user_id");
                 });
 
             modelBuilder.Entity("BudgetTracker.Domain.Households.Household", b =>

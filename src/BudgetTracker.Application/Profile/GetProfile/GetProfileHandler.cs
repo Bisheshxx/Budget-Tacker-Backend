@@ -21,6 +21,7 @@ internal sealed class GetProfileHandler(IReadDb db, ICurrentUser user) : IQueryH
                 p.AvatarUrl,
                 p.MonthlyBudgetTargetCents,
                 p.OnboardingCompletedAt,
+                p.GoalEmailsEnabled,
                 Personal = db.Households
                     .Where(h => h.PersonalOwnerId == actor)
                     .Select(h => new { h.Settings.Currency, h.Settings.PeriodStartDay })
@@ -42,6 +43,7 @@ internal sealed class GetProfileHandler(IReadDb db, ICurrentUser user) : IQueryH
             profile.Personal?.Currency ?? Auth.Register.RegisterHandler.DefaultCurrency,
             profile.Personal?.PeriodStartDay ?? 1,
             profile.MonthlyBudgetTargetCents,
-            profile.OnboardingCompletedAt);
+            profile.OnboardingCompletedAt,
+            profile.GoalEmailsEnabled);
     }
 }

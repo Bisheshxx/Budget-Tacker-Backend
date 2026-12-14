@@ -27,6 +27,9 @@ public sealed class UserProfile : AggregateRoot<Guid>
 
     public int MonthlyBudgetTargetCents { get; private set; }
 
+    /// <summary>Opt-in: email the user when they meet a Goal (ADR 0015).</summary>
+    public bool GoalEmailsEnabled { get; private set; }
+
     /// <summary>Null until Onboarding is completed: the canonical "onboarded" marker.</summary>
     public DateTimeOffset? OnboardingCompletedAt { get; private set; }
 
@@ -43,8 +46,9 @@ public sealed class UserProfile : AggregateRoot<Guid>
     /// Saves the editable fields. A request to complete onboarding stamps the server's time once; the client's
     /// value only signals intent, and nothing ever un-onboards a profile.
     /// </summary>
-    public void Update(string? displayName, int monthlyBudgetTargetCents, bool completeOnboarding, DateTimeOffset now)
+    public void Update(string? displayName, int monthlyBudgetTargetCents, bool completeOnboarding, DateTimeOffset now, bool? goalEmailsEnabled = null)
     {
+        GoalEmailsEnabled = goalEmailsEnabled ?? GoalEmailsEnabled;
         DisplayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
         MonthlyBudgetTargetCents = monthlyBudgetTargetCents;
         if (completeOnboarding && OnboardingCompletedAt is null)

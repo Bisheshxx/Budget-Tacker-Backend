@@ -34,6 +34,7 @@ public sealed class ApiFactory(
         builder.UseSetting("RateLimits:InvitesPerMinute", "100000");
         builder.UseSetting("RateLimits:PerUserPerMinute", "100000");
         builder.UseSetting("Recurring:WorkerEnabled", "false");
+        builder.UseSetting("GoalEmails:WorkerEnabled", "false");
         builder.UseSetting("LogFiles:Enabled", "false");
         builder.UseSetting("Mcp:AcceptApiTokens", "true");
         builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");

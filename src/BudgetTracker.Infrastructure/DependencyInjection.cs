@@ -4,11 +4,13 @@ using BudgetTracker.Application.Auth;
 using BudgetTracker.Application.OAuth;
 using BudgetTracker.Application.Recurring;
 using BudgetTracker.Domain.Categories;
+using BudgetTracker.Domain.Goals;
 using BudgetTracker.Domain.Households;
 using BudgetTracker.Domain.Profiles;
 using BudgetTracker.Domain.Recurring;
 using BudgetTracker.Domain.Transactions;
 using BudgetTracker.Infrastructure.Email;
+using BudgetTracker.Infrastructure.Goals;
 using BudgetTracker.Infrastructure.Idempotency;
 using BudgetTracker.Infrastructure.Identity;
 using BudgetTracker.Infrastructure.OAuth;
@@ -43,11 +45,17 @@ public static class DependencyInjection
         services.AddScoped<IRecurringTransactionRepository, RecurringTransactionRepository>();
         services.AddScoped<IRecurringOccurrenceRepository, RecurringOccurrenceRepository>();
         services.AddScoped<IOccurrencePoster, OccurrencePoster>();
+        services.AddScoped<IGoalRepository, GoalRepository>();
 
         // Server-owned auto-posting (hourly sweep). Tests disable it and drive sweeps directly.
         services.AddOptions<RecurringOptions>().BindConfiguration(RecurringOptions.Section);
         services.AddSingleton<RecurringReconcileWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<RecurringReconcileWorker>());
+
+        // Opt-in congratulation emails for met Goals (hourly sweep). Tests disable it and drive sweeps directly.
+        services.AddOptions<GoalEmailOptions>().BindConfiguration(GoalEmailOptions.Section);
+        services.AddSingleton<GoalCongratulationWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<GoalCongratulationWorker>());
 
         services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", tags: ["ready"]);
 

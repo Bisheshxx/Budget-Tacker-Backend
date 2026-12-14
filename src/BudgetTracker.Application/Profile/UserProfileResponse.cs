@@ -15,4 +15,5 @@ public sealed record UserProfileResponse(
     string Currency,
     int BudgetPeriodStartDay,
     int MonthlyBudgetTargetCents,
-    DateTimeOffset? OnboardingCompletedAt);
+    DateTimeOffset? OnboardingCompletedAt,
+    bool GoalEmailsEnabled);

@@ -89,6 +89,7 @@ internal sealed class UserProfileConfiguration : IEntityTypeConfiguration<UserPr
         builder.Property(p => p.DisplayName).HasMaxLength(80);
         builder.Property(p => p.Email).HasMaxLength(256);
         builder.Property(p => p.AvatarUrl).HasMaxLength(2048);
+        builder.Property(p => p.GoalEmailsEnabled).HasDefaultValue(false);
         builder.Ignore(p => p.DomainEvents);
 
         // Profile id equals the login's user id (Q6).

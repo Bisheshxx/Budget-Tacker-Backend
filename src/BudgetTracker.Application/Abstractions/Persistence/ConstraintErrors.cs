@@ -1,5 +1,6 @@
 using BudgetTracker.Application.Auth;
 using BudgetTracker.Domain.Categories;
+using BudgetTracker.Domain.Goals;
 using BudgetTracker.Domain.Households;
 using BudgetTracker.Domain.Recurring;
 using BudgetTracker.Domain.SharedKernel;
@@ -17,6 +18,7 @@ public static class ConstraintErrors
     public const string OccurrencePerDate = "recurring_occurrences_template_date_key";
     public const string TransactionPerOccurrence = "transactions_recurring_date_key";
     public const string UserName = "UserNameIndex";
+    public const string GoalPerWindow = "goals_user_cadence_window_key";
 
     public static Error? For(string constraintName) => constraintName switch
     {
@@ -24,6 +26,7 @@ public static class ConstraintErrors
         ActiveMembership => HouseholdErrors.AlreadyMember,
         OccurrencePerDate => RecurringErrors.AlreadyConfirmed,
         UserName => AuthErrors.EmailTaken,
+        GoalPerWindow => GoalErrors.AlreadyExists,
         _ => null,
     };
 }

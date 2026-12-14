@@ -1,5 +1,6 @@
 using BudgetTracker.Application.Abstractions.Persistence;
 using BudgetTracker.Domain.Categories;
+using BudgetTracker.Domain.Goals;
 using BudgetTracker.Domain.Households;
 using BudgetTracker.Domain.Profiles;
 using BudgetTracker.Domain.Recurring;
@@ -50,6 +51,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ChangeC
     IQueryable<RecurringTransaction> IReadDb.RecurringTransactions => Set<RecurringTransaction>().AsNoTracking();
 
     IQueryable<RecurringOccurrence> IReadDb.RecurringOccurrences => Set<RecurringOccurrence>().AsNoTracking();
+
+    IQueryable<Goal> IReadDb.Goals => Set<Goal>().AsNoTracking();
 
     // ---- IUnitOfWork ---------------------------------------------------------
 

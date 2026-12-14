@@ -33,6 +33,9 @@ public sealed class IsolationWorld : IAsyncLifetime
 
     public Guid OccurrenceId { get; private set; }
 
+    /// <summary>The owner's own goal (goals are user-scoped: the outsider must not see or change it).</summary>
+    public Guid GoalId { get; private set; }
+
     public async ValueTask InitializeAsync()
     {
         Owner = await CreateAsync(_api);
@@ -53,6 +56,9 @@ public sealed class IsolationWorld : IAsyncLifetime
         RecurringId = (await recurring.JsonAsync()).GetProperty("id").GetGuid();
         var occurrences = await Owner.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/v1/recurring/occurrences?ids={RecurringId}&start=2026-01-01&end=2027-01-01", Ct);
         OccurrenceId = occurrences.EnumerateArray().Single().GetProperty("id").GetGuid();
+
+        var goal = await Owner.Client.PostAsJsonAsync("/v1/goals", new { cadence = "monthly", limitCents = 60_000, rewardName = "Beer", rewardCents = 2_000 }, Ct);
+        GoalId = (await goal.JsonAsync()).GetProperty("id").GetGuid();
 
     }
 
@@ -119,6 +125,10 @@ public static class IsolationMatrix
         Scoped("POST", "/v1/households/{householdId}/categories", Category),
         new("PUT", "/v1/categories/{categoryId}", w => Req(HttpMethod.Put, $"/v1/categories/{w.CategoryId}", Category), NotFound, "category.not-found"),
         new("DELETE", "/v1/categories/{categoryId}", w => Req(HttpMethod.Delete, $"/v1/categories/{w.CategoryId}"), NotFound, "category.not-found"),
+
+        // ---- goals (user-scoped: another user's goal is not found) ----
+        new("PATCH", "/v1/goals/{goalId}", w => Req(HttpMethod.Patch, $"/v1/goals/{w.GoalId}", new { limitCents = 1, rewardName = "Hijacked", rewardCents = 0 }), NotFound, "goal.not-found"),
+        new("DELETE", "/v1/goals/{goalId}", w => Req(HttpMethod.Delete, $"/v1/goals/{w.GoalId}"), NotFound, "goal.not-found"),
 
         // ---- transactions ----
         Scoped("GET", "/v1/households/{householdId}/transactions"),
@@ -203,5 +213,10 @@ public class IsolationTests(IsolationWorld world) : IClassFixture<IsolationWorld
 
         var people = await world.Owner.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/v1/households/{world.HouseholdId}/people", Ct);
         Assert.Equal(1, people.GetArrayLength());
+
+        var goal = Assert.Single((await world.Owner.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/v1/goals", Ct)).GetProperty("items").EnumerateArray());
+        Assert.Equal(world.GoalId, goal.GetProperty("id").GetGuid());
+        Assert.Equal("Beer", goal.GetProperty("rewardName").GetString());
+        Assert.Equal(60_000, goal.GetProperty("limitCents").GetInt32());
     }
 }

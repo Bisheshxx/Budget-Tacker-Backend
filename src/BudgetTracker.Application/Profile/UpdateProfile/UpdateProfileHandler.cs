@@ -28,7 +28,7 @@ internal sealed class UpdateProfileHandler(
             return updated.Error;
         }
 
-        profile.Update(command.DisplayName, command.MonthlyBudgetTargetCents, command.OnboardingCompletedAt is not null, clock.GetUtcNow());
+        profile.Update(command.DisplayName, command.MonthlyBudgetTargetCents, command.OnboardingCompletedAt is not null, clock.GetUtcNow(), command.GoalEmailsEnabled);
 
         return new UserProfileResponse(
             profile.Id,
@@ -39,6 +39,7 @@ internal sealed class UpdateProfileHandler(
             personal.Settings.Currency,
             personal.Settings.PeriodStartDay,
             profile.MonthlyBudgetTargetCents,
-            profile.OnboardingCompletedAt);
+            profile.OnboardingCompletedAt,
+            profile.GoalEmailsEnabled);
     }
 }

@@ -15,7 +15,8 @@ public sealed class ProfileController(ISender sender) : ApiControllerBase(sender
         string Currency,
         int BudgetPeriodStartDay,
         int MonthlyBudgetTargetCents,
-        DateTimeOffset? OnboardingCompletedAt);
+        DateTimeOffset? OnboardingCompletedAt,
+        bool? GoalEmailsEnabled = null);
 
     [HttpGet]
     [ProducesResponseType<UserProfileResponse>(StatusCodes.Status200OK)]
@@ -31,6 +32,7 @@ public sealed class ProfileController(ISender sender) : ApiControllerBase(sender
                 request.Currency,
                 request.BudgetPeriodStartDay,
                 request.MonthlyBudgetTargetCents,
-                request.OnboardingCompletedAt),
+                request.OnboardingCompletedAt,
+                request.GoalEmailsEnabled),
             ct));
 }

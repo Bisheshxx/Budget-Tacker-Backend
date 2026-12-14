@@ -1,4 +1,5 @@
 using BudgetTracker.Domain.Categories;
+using BudgetTracker.Domain.Goals;
 using BudgetTracker.Domain.Households;
 using BudgetTracker.Domain.Profiles;
 using BudgetTracker.Domain.Recurring;
@@ -27,4 +28,7 @@ public interface IReadDb
     IQueryable<RecurringTransaction> RecurringTransactions { get; }
 
     IQueryable<RecurringOccurrence> RecurringOccurrences { get; }
+
+    /// <summary>User-scoped, not household-scoped: always filter by the caller's id.</summary>
+    IQueryable<Goal> Goals { get; }
 }
