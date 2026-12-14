@@ -1,6 +1,6 @@
 # Endpoints: port methods to HTTP
 
-Status: **approved 2026-12-06** (including the 60-day refresh cap and the 500-char note limit). **Implemented 2026-12-06**: every endpoint below, including Google sign-in and real email through Gmail SMTP (Q13). Tests capture email in memory and use a fake Google backchannel.
+Status: **approved 2026-12-06** (including the 60-day refresh cap and the 500-char note limit). **Implemented 2026-12-06**: every endpoint below, including Google sign-in and real email through Gmail SMTP (Q13). Tests capture email in memory and use a fake Google backchannel. Goals (section 16) added 2026-12-12.
 Contract source: `../Budget-tracker/docs/backend-handoff.md` and the ports in `../Budget-tracker/src/data/**/I*Repository.ts`. If this file disagrees with those, they win, or we change both in the same commit (frontend repo owns the contract).
 
 ## 1. Conventions (apply to every endpoint)
@@ -191,8 +191,8 @@ The API is designed so these are small adapter or port edits, but a few cannot b
 | 400 | invalid | `request.malformed`, `auth.redirect-not-allowed`, `oauth.invalid-request`, `oauth.invalid-client`, `oauth.invalid-redirect-uri`, `oauth.unsupported-response-type`, `oauth.invalid-target`, `oauth.invalid-grant`, `oauth.unsupported-grant-type`, `oauth.invalid-client-metadata` (on `/oauth/*` these are sent in the RFC 6749 format instead, see section 15) |
 | 401 | unauthenticated | `auth.unauthenticated`, `auth.invalid-credentials`, `auth.refresh-invalid`, `auth.refresh-reuse-detected`, `auth.exchange-code-invalid`, `auth.external-login-failed` (only ever delivered as `?error=` on the Google redirect) |
 | 403 | forbidden | `household.not-a-member`, `household.admin-only`, `household.invite-not-allowed`, `category.manage-not-allowed`, `category.system-readonly`, `transaction.edit-not-allowed`, `transaction.delete-not-allowed`, `recurring.edit-not-allowed`, `recurring.delete-not-allowed`, `auth.email-unconfirmed` |
-| 404 | not-found | `profile.not-found`, `category.not-found`, `transaction.not-found`, `recurring.not-found`, `occurrence.not-found`, `invite.not-found`, `resource.not-found`, `auth.provider-not-configured` |
-| 409 | conflict | `auth.email-taken`, `category.name-taken`, `category.in-use-by-recurring`, `transaction.stale-version`, `household.already-member`, `household.last-member-needs-confirm`, `occurrence.already-confirmed`, `idempotency.in-progress` |
+| 404 | not-found | `profile.not-found`, `goal.not-found`, `category.not-found`, `transaction.not-found`, `recurring.not-found`, `occurrence.not-found`, `invite.not-found`, `resource.not-found`, `auth.provider-not-configured` |
+| 409 | conflict | `auth.email-taken`, `goal.already-exists`, `category.name-taken`, `category.in-use-by-recurring`, `transaction.stale-version`, `household.already-member`, `household.last-member-needs-confirm`, `occurrence.already-confirmed`, `idempotency.in-progress` |
 | 422 | invalid | `validation.failed`, `auth.confirmation-token-invalid`, `auth.reset-token-invalid`, `request.invalid-cursor`, `request.range-too-large`, `request.too-many-ids`, `auth.weak-password`, `auth.invalid-email`, `household.time-zone-unknown`, `household.time-zone-required`, `household.personal-protected`, `household.use-leave`, `household.person-not-member`, `invite.invalid-or-expired`, `transaction.category-unavailable`, `recurring.category-unavailable`, `recurring.rule-mismatch`, `occurrence.not-a-due-date`, `idempotency.key-reuse` |
 | 429 | rate-limited | `rate-limit.exceeded`, `auth.locked-out` |
 | 5xx | unknown | `server.error` |
@@ -257,3 +257,46 @@ A minimal authorization server so Claude can sign in to `/mcp` by itself: author
 **Tokens**: the access token is the usual JWT (15 min) with `aud` = the MCP resource, so it works on `/mcp` and gets 403 on `/v1`. The refresh token belongs to that client's family (`refresh_tokens.client_id`, `audience`): the same rotation and reuse detection (reuse revokes the family), 60-day cap, and it is unknown to `/v1/auth/refresh`, just as app refresh tokens are unknown to `/oauth/token`. A password reset revokes these too.
 
 **Consent page (frontend, to build)**: route `/oauth/consent`, behind sign-in (so email or Google). Read the query string, `GET /v1/auth/oauth/authorization` with it to show "Claude wants to access your Budget Tracker", then `POST /v1/auth/oauth/authorizations` with `approve` true or false and set `window.location` to `redirectTo`. On problem+json, show "this link is invalid" and do not redirect.
+
+## 16. Goals (`IGoalRepository`), implemented 2026-12-12
+
+Why and the rules in words: [ADR 0015](../../Budget-tracker/docs/adr/0015-goals.md) and `CONTEXT.md` (Goal, Goal Window, Reward). Frontend part: `backend-handoff.md` §7 and the self-contained handoff [`frontend-goals.md`](frontend-goals.md).
+
+**Exceptions to section 1, on purpose:** Goals are **user-scoped**, not Household-scoped. There is no `{householdId}` in the path; the server always measures the caller's Personal household. A goal id that isn't the caller's gives 404 `goal.not-found`. The two id routes are in `IsolationMatrix` (another user's goal answers 404 `goal.not-found`); the rest are covered in `GoalsTests` ("user A can never read, edit, delete or celebrate B's goals").
+
+Wire type `Goal`:
+
+```
+{ id, cadence: "monthly" | "half-yearly" | "yearly",
+  windowStart, windowEnd,            // YYYY-MM-DD, half-open [start, end)
+  limitCents, rewardName, rewardCents,
+  currency,                          // the Personal household's, at read time
+  spentCents,                        // expenses in the Personal household within the window, live
+  status: "active" | "met" | "missed",
+  celebratedAt, createdAt, updatedAt }   // celebratedAt: UTC moment or null
+```
+
+`status`: `active` while today (Personal household zone) is before `windowEnd`. After that, `met` if `spentCents <= limitCents - rewardCents`, else `missed`. Always computed on read, never stored, so a late expense can flip it.
+
+| Port method | Endpoint | Request | Response | Auth | Errors |
+| --- | --- | --- | --- | --- | --- |
+| `listCurrent` | `GET /v1/goals/current` | none | `200 [{ cadence, windowStart, windowEnd, goal: Goal \| null }]`, always three rows (monthly, half-yearly, yearly). `goal` is the one stored for today's window start (the unique key), so after a Period-day change an older goal is no longer "current" but stays in the history. | Authed | none beyond the generic ones |
+| `listPage` | `GET /v1/goals?limit=&cursor=` | paging as section 1 | `200 { items: Goal[], nextCursor }`, newest `windowStart` first | Authed | `request.invalid-cursor` 422 |
+| `create` | `POST /v1/goals` IK | `{ cadence, limitCents, rewardName, rewardCents }` | `201 Goal`. The server sets the window to the **current** one for that cadence. | Authed | `goal.already-exists` 409, `validation.failed` 422, `request.malformed` 400 (unknown `cadence`, e.g. `weekly`) |
+| `update` | `PATCH /v1/goals/{id}` | `{ limitCents, rewardName, rewardCents }` (all three) | `200 Goal` | Authed, owner | `goal.not-found` 404, `validation.failed` 422 |
+| `remove` | `DELETE /v1/goals/{id}` | none | `204` | Authed, owner | `goal.not-found` 404 |
+| `listPendingCelebrations` | `GET /v1/goals/pending-celebrations` | none | `200 Goal[]`: window ended, `met`, `celebratedAt` null | Authed | none beyond the generic ones |
+| `markCelebrated` | `POST /v1/goals/celebrations` | `{ goalIds: [] }` (1..20) | `204`. Stamps `celebratedAt` on the caller's own goals among the ids that are still null; other ids are ignored, so it is safe to repeat. | Authed | `request.too-many-ids` 422, `validation.failed` 422 (empty list) |
+
+Rules:
+- **Windows** (`Domain/Goals/GoalWindow`, unit-tested without a database): monthly = the Period containing today; half-yearly = six Periods starting with the Period that contains 1 Jan or 1 Jul; yearly = twelve Periods starting with the Period that contains 1 Jan. Built from the Personal household's `periodStartDay` and "today" in its zone (`TimeProvider`). `windowStart`/`windowEnd` are **stored on the row at create** and never move, even if the Period day changes later.
+- **One per cadence per window**: unique `(user_id, cadence, window_start)`. Deleting frees the slot. Cadence and window can't be edited.
+- **Edits at any time**, including after the window ended (the user is trusted). Editing doesn't clear `celebratedAt` or `notifiedAt`.
+- **Validation**: `limitCents` > 0, `0 <= rewardCents < limitCents`, `rewardName` 1..80 chars (trimmed). No checks between a user's goals (the frontend warns, ADR 0015).
+- **Spent**: `SUM(amount_cents)` of `type = expense` transactions in the Personal household with `transaction_date` in `[windowStart, windowEnd)`. Lists compute it in one grouped query, not one per goal.
+- **No realtime event** (the feed is per Household). The frontend refetches goals when it refetches transactions.
+- **No MCP tool** in v1. Expenses Claude records already move the goals.
+
+**Email** (opt-in): `UserProfile` gains `goalEmailsEnabled: boolean` (default `false`). `PATCH /v1/profile` accepts it as an **optional** sixth field (absent = unchanged). `GoalCongratulationWorker` (`Infrastructure/Goals`, options section `GoalEmails`: `WorkerEnabled`, `SweepIntervalMinutes`) is a `BackgroundService` on an hourly `PeriodicTimer` behind a Postgres advisory lock, like the recurring worker. It claims each goal (`notified_at`) before sending and releases the claim if the send fails. For each goal whose window has ended in the Personal household's zone, that is `met`, has `notifiedAt` null, whose owner has `goalEmailsEnabled` and a confirmed email, and whose `windowEnd` is at most 7 days ago (so switching the toggle on doesn't mail old goals), it sends one congratulation through `IEmailSender` and stamps `notifiedAt`. Missed goals get nothing. Emailing never stamps `celebratedAt`.
+
+**Schema**: table `goals (id, user_id → users, cadence, window_start, window_end, limit_cents, reward_name, reward_cents, celebrated_at, notified_at, created_at, updated_at)`, unique `(user_id, cadence, window_start)`, check `limit_cents > 0 AND reward_cents >= 0 AND reward_cents < limit_cents AND window_end > window_start`. Column `goal_emails_enabled boolean not null default false` on the profile.

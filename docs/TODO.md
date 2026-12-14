@@ -4,9 +4,15 @@ Last updated 2026-12-09. **Every endpoint in `docs/endpoints.md` is implemented 
 
 ## Pick up here
 
-1. Run the API: `docker compose up -d db`, then `dotnet run --project src/BudgetTracker.Api --launch-profile http` (or restart `dotnet watch`). Scalar at http://localhost:5222/scalar. The `InitialSchema` and `AddOAuth` migrations are applied to the local dev database.
+1. Run the API: `docker compose up -d db`, then `dotnet run --project src/BudgetTracker.Api --launch-profile http` (or restart `dotnet watch`). Scalar at http://localhost:5222/scalar. The `InitialSchema`, `AddOAuth` and `AddGoals` migrations are applied to the local dev database.
 2. Try Google sign-in in a browser: open `http://localhost:5222/v1/auth/google/start?redirectTo=http://localhost:3000/auth/callback`. It ends on the frontend URL with `?code=` (POST it to `/v1/auth/exchange` within 60 s). Only Google accounts listed as test users on the consent screen can sign in while it is in Testing.
 3. Frontend: the contract changes in `docs/endpoints.md` section 10 (items 1 to 12), then generate types from `/openapi/v1.json` and write the API data source.
+
+## Goals (designed 2026-12-12)
+
+- [x] API: `docs/endpoints.md` section 16 (domain `GoalWindow` + met rule, seven endpoints, `goalEmailsEnabled` on the profile, `GoalCongratulationWorker`, isolation cases). Decisions: frontend ADR 0015.
+- [x] Migration `AddGoals` applied to the local dev database (2026-12-12).
+- [ ] Frontend (other repo, when asked): `docs/frontend-goals.md`.
 
 ## MCP for Claude
 

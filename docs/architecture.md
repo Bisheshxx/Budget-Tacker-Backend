@@ -32,7 +32,8 @@ Feature folders are kept **inside** each layer, so navigating by use case still 
 | `Transaction` | amount, type, date, note, `createdBy`, `version` | Amount > 0; never moves between households; note defaults to the template's name when posted by a template; version increments on edit |
 | `RecurringTransaction` | template, `MonthlyRule` value object | Category required; `monthlyRule` iff monthly; nth-weekday `firstDueDate` derived, never trusted; deactivate-not-delete |
 | `RecurringOccurrence` | template id, date, status, transaction id | Unique `(templateId, date)`. Its own aggregate (not a child list on the template) because the set is unbounded |
-| `UserProfile` | display name, avatar, onboarding, deprecated target | id equals the user id (Q6) |
+| `UserProfile` | display name, avatar, onboarding, deprecated target, goal-email opt-in | id equals the user id (Q6) |
+| `Goal` | cadence, window (fixed at creation), limit, Reward, celebrated / notified stamps | User-scoped (not household); one per `(user, cadence, windowStart)`; `0 <= reward < limit`; met is computed, never stored (ADR 0015 in the frontend repo) |
 
 `AppUser` (ASP.NET Identity) is an **infrastructure** type; the domain never sees it. Registration is an application command that coordinates Identity and the aggregates in one transaction.
 
